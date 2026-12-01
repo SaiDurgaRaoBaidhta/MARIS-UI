@@ -3,19 +3,19 @@ import { useEffect, useState } from "react";
 import { fetchScreen } from "@/features/screens/api";
 import type { SNode } from "@/features/screens/types";
 import { useApp } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { scalarText as str } from "@/shared/lib/values";
+import { at, pick } from "@/shared/lib/lists";
+import { pad2 as p2, nowHms as now } from "@/shared/lib/dates";
 
 type App = ReturnType<typeof useApp>;
 
-export const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export const str = (v: unknown) => (v == null || typeof v === "object" ? "" : String(v));
-/** a drop-down's entry (1-based) for a value; 0 = none */
-export const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-export const pick = (items: string[], i: number) => (i > 0 ? (items[i - 1] ?? "").trim() : "");
+/** the shared helpers, under the names this module's pages import */
+export { text, str, at, pick };
 
-const p2 = (n: number) => String(n).padStart(2, "0");
 /** today as the old screens' VGVar.currentFormattedGregorianDate / currentFormattedTime */
 export const today = () => { const d = new Date(); return `${p2(d.getMonth() + 1)}/${p2(d.getDate())}/${d.getFullYear()}`; };
-export const now = () => { const d = new Date(); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+export { now };
 /** yyyy-MM-dd -> MM-DD-YYYY (the old date fields); anything else as it is */
 export const mdy = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(5, 7)}-${iso.slice(8)}-${iso.slice(0, 4)}` : iso);
 /** MM-DD-YYYY (or MM/DD/YYYY) -> yyyy-MM-dd; anything else as it is */

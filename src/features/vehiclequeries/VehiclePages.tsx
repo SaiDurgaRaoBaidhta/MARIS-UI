@@ -12,6 +12,7 @@ import {
 } from "./api";
 import { at, keeper, pick, printerRows, text } from "./bound";
 import { toIso, toMdy } from "./dates";
+import { useRun } from "@/shared/hooks/useRun";
 
 const SUBMITTED = "The report has been sumitted. Please go to your local printer to pick up your report.";
 const kept = { status: keeper<VehicleCriteria>(), history: keeper<VehicleCriteria>() };
@@ -184,8 +185,7 @@ export function VehicleHistoryReportPage() {
   const [repairs, setRepairs] = useState<Repair[]>([]);
   const [ri, setRi] = useState(0);
   const [details, setDetails] = useState<RepairDetails | null>(null);
-  const [busy, setBusy] = useState(false);
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const { busy, run } = useRun();
   const showRepair = (incident: string, list: Repair[], i: number) => run(async () => {
     setRi(i); setDetails(null);
     if (list[i]) setDetails(await vehicleHistoryRepair(incident, list[i].document));

@@ -9,11 +9,10 @@ import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import * as api from "./api";
 import type { ComponentInput, Components, IncidentRepairs, Options, RepairDetails, RepairInput, RepairScreen } from "./api";
+import { errText as text } from "@/shared/lib/errors";
+import { useRun } from "@/shared/hooks/useRun";
+import { todayMdy as today, nowHms as now } from "@/shared/lib/dates";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const pad = (n: number) => String(n).padStart(2, "0");
-const today = () => { const d = new Date(); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${d.getFullYear()}`; };
-const now = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 
 /** what the user types for a repair, as the old fields hold it (text) */
 type Form = Record<Exclude<keyof RepairInput, "laborHours">, string> & { laborHours: string };
@@ -59,13 +58,12 @@ export function RepairPage({ screen }: { screen: RepairScreen }) {
   const [form, setForm] = useState<Form>(back ? k.form : blank);
   const [ni, setNi] = useState(back ? k.ni : 0);                 // the narrative shown (DISP-INDEX - 1)
   const [locked, setLocked] = useState(back ? k.locked : false); // DISABLE-INCDLIST after a repair is added
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
   useEffect(() => { Object.assign(kept[screen], { incd, inc, sel, d, form, ni, locked }); }, [screen, incd, inc, sel, d, form, ni, locked]);
   const user = app.session?.user ?? "";
   const event = screen === "VHRV03I", maint = screen === "VHRV04I";
   const B = BUTTONS[screen];
 
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   const clear = () => { setIncd(""); setInc(null); setSel(0); setD(null); setForm(blank); setNi(0); setLocked(false); };
   /** VHRV01IS-LIST / VHRV03IS-LIST / VHRV04IS-LIST (VHINC2D, VHRV01A) and VHRV01IS-PREV-ACT */
   const list = async (no = incd) => {
@@ -205,9 +203,8 @@ export function ComponentsPage() {
   const [list, setList] = useState<Components | null>(null);
   const [sel, setSel] = useState(0);
   const [c, setC] = useState<ComponentInput>(NO_COMPONENT);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
   const [deletePrompt, setDeletePrompt] = useState("");
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   /** VHRV02IS-RET-DATA, then EXECUTE-CLEAR */
   const after = (r: Components) => { setList(r); setSel(0); setC(NO_COMPONENT); if (r.message) app.toast(r.message, "ok"); };
   useEffect(() => {

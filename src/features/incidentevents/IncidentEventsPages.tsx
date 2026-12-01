@@ -5,8 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { consistCars, consistOfCar, listIncidents, printIncidents, printers, revenueDate, type IncidentLog, type Printer } from "./api";
+import { errText as text } from "@/shared/lib/errors";
 
-export const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** the shared helpers, under the names this module's pages import */
+export { text };
 /** the old screens show MM-DD-YYYY; the API takes yyyy-MM-dd */
 export const mdy = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(5, 7)}-${iso.slice(8, 10)}-${iso.slice(0, 4)}` : iso;
 export const iso = (d: string) => {

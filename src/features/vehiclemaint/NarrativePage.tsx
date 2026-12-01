@@ -7,8 +7,8 @@ import { useEffect, useState } from "react";
 import { BoundScreen } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { addNarrative, opening, step, updateNarrative, type Narrative } from "./narrativeApi";
+import { errText as text } from "@/shared/lib/errors";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** the parent's VHNARIW-PASSVALUE: given, the page's params, or the query of the screen key ("egl:VHNAR01I?incdNo=…") */
 function useParams(given?: URLSearchParams): URLSearchParams {

@@ -5,13 +5,13 @@
 import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pick } from "@/shared/lib/lists";
 import { jobHistory, openJob, reprint, reprintOptions, stockInquiry, stockOptions, subJob, type Code, type Job, type Printer, type StockInquiry, type SubJob,
   type SubJobDetails } from "./api";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const s = (v: unknown) => v == null ? "" : String(v);
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
 
 /* ---- VHSR05I: inquiry stock ------------------------------------------------------------------------------------------- */
 type Crit = { stockNo: string; serialNo: string; status: string; longTermStorage: string };

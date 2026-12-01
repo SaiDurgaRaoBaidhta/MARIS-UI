@@ -80,6 +80,9 @@ export function placeYard(yard: YardCode, fleet: FleetTrack[], labels: Record<st
   return out;
 }
 
+/** MARIS tracks a yard's shop map does not draw (they are on its yard map) */
+const SHOP_HIDES: Partial<Record<YardCode, string[]>> = { RY: ["S-2"] };
+
 /** the drawn boxes of a map: "track|index" for every car box of its drawing */
 export type DrawnCells = Set<string>;
 export const cellKey = (track: string, idx: number) => track + "|" + idx;
@@ -93,6 +96,9 @@ export function buildModel(yard: YardCode, shop: boolean, spec: MapSpec, fleet: 
   const cells = placeYard(yard, fleet, labels);
   const scheme = colourScheme(yard, shop, !!colours.update), byCondition = scheme === "condition", cond = colours.conditions ?? {};
   if (byCondition) for (const cars of Object.values(cells)) for (const c of cars) if (c && cond[c.car]) c.condition = cond[c.car];
+  // a MARIS track the shop screen has no box for, though the drawn shop row shares its name (Richmond: the yard map's S-2
+  // box VHYT90I S2TXT1; the shop map VHYT96I draws only the bays S-2A / S-2D): its car shows on the yard map only
+  if (shop) for (const cars of Object.values(cells)) cars.forEach((c, i) => { if (c && SHOP_HIDES[yard]?.includes(c.track)) cars[i] = null; });
   const shown = new Set<string>();
   for (const [track, cars] of Object.entries(cells)) cars.forEach((c, i) => { if (c && drawnAll.has(cellKey(track, i))) shown.add(c.car + "@" + track + "|" + i); });
   const others: MapCar[] = [];

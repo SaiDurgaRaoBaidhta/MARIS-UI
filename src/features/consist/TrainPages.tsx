@@ -6,14 +6,14 @@
 import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pick } from "@/shared/lib/lists";
 import {
   checkLayUpTrain, fetchLayUpOptions, fetchLayUpTracks, fetchReconfigureOptions, fetchReconfigureTracks, layUpTrain, reconfigureState,
   reconfigureTrain, type LayUpOptions, type LayUpTrain, type ReconfigureOptions, type ReconfigureState, type Steps,
 } from "./trainsApi";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
 
 /** VHLT01I – opening lists the yards and proposes the time (VHLT01IS-INIT: VHLT010); a yard lists its tracks (VHLT01IS-LOC: VHLT011);
  * the train losing focus checks it (VHLT01IS-TRAIN: VHLT009) and opens Lay-up Train; Lay-up Train runs VHLT01IS-PROCESS (VHLT012..019) */

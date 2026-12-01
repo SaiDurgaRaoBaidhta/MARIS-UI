@@ -13,7 +13,8 @@ import { mapScreen } from "./actions/screens";
 import { drawnCells, loadDrawing, loadSpec, type Drawing } from "./drawing";
 import { MapHeader } from "./MapHeader";
 import { MapPlan2D } from "./MapPlan2D";
-import { buildModel, colourByCondition, type FleetTrack } from "./model";
+import { useZoom2d } from "./zoom2d";
+import { buildModel,colourByCondition, type FleetTrack } from "./model";
 import type { MapCar, MapModel, YardCode } from "./types";
 
 const Map3D = lazy(() => import("./three/Map3D"));
@@ -105,6 +106,8 @@ export function YardMapPage({ map, navWidth }: { map: MapTarget; navWidth: numbe
     if (!room.w || !room.h || size === "1") return 1;
     return Math.max(.2, Math.min((room.w - 36) / w, (room.h - 36 - 64) / h, 1.25));
   }, [data, room, size]);
+  // 2D: wheel / pinch zooms the map toward the pointer and a drag pans it (the old viewer's zoom2d); a new fit, size or map starts over
+  useZoom2d(body, !!data && !is3d && size === "fit", full, `${data?.drawing.code}|${scale}`);
 
   // Esc leaves full screen, F toggles it, V toggles 3D / 2D (the old viewer's keys)
   useEffect(() => {

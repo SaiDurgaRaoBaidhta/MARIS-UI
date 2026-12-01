@@ -13,10 +13,11 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { fetchForm, fetchGeo, fetchHours, fetchOptions, fetchSerials, saveGeo, saveHours, saveSerial, type Choice, type Form, type Row, type Stock } from "./api";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { scalarText as str } from "@/shared/lib/values";
+import { bindFields } from "@/shared/lib/bind";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const str = (v: unknown) => v == null || typeof v === "object" ? "" : String(v);
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 
 /** VHCF49I's table: its columns' record attributes, in the old order */
 const LIST_COLS = ["stockNo", "cmpntSerialNo", "carNo", "carNoPrev", "posnCd", "serialStat", "cmpntEquipType", "configStat", "cmpntTrackingCd", "serialConfigdInd",
@@ -127,7 +128,7 @@ export function SerialDetailPage() {
   const drops = useMemo(() => Object.fromEntries(Object.entries(DROPS).map(([w, [k, p]]) => [w, choices(f?.lists[p] ?? [], str(form[k]))])), [f, form]);
   const widgets = useMemo<Record<string, BoundWidget>>(() => {
     const out: Record<string, BoundWidget> = {
-      ...Object.fromEntries(Object.entries(DETAIL).map(([w, k]) => [w, { value: str(form[k]) }])),
+      ...bindFields(DETAIL, k => ({ value: str(form[k]) })),
       ...Object.fromEntries(Object.entries(DROPS).map(([w, [k]]) => [w, { items: drops[w].items, selected: [at(drops[w].codes, str(form[k]))] }])),
       "Drop-down_List3": { items: CONFIG_IND, selected: [at(CONFIG_IND, str(form.serialConfigdInd))] },
       mleNarrative: { value: comments },
@@ -236,7 +237,7 @@ export function SerialGeoPage() {
   };
   const widgets: Record<string, BoundWidget> = {
     VAGen_Container_Details1: { rows: rows.map(r => GEO_COLS.map(k => str(r[k]))), selected: [sel] },
-    ...Object.fromEntries(Object.entries(GEO).map(([w, k]) => [w, { value: str(g[k]) }])),
+    ...bindFields(GEO, k => ({ value: str(g[k]) })),
     "Drop-down_List1": { items: locations, selected: [at(locations, str(g.loc))] },
     Push_Button1: { enabled: true },
   };

@@ -1,7 +1,7 @@
 /* The 2D map: the old viewer's drawing (its SVG track lines, tags, captions, legend, rails and car boxes, at their exact
  * places) with every box filled from MARIS. The old viewer's own styles (drawing.css) make it look the same. */
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { fitText } from "./fitText";
+import { fitText, nudgeLabels } from "./fitText";
 import { joinLinesToCars } from "./joinLines";
 import { carClass, cellText } from "./model";
 import type { DrawEl, Drawing } from "./drawing";
@@ -57,7 +57,7 @@ export interface Plan2DProps {
 export function MapPlan2D({ drawing, model, onCar, onTrack, onLink, selected, scale, style }: Plan2DProps) {
   const els = drawing.els;
   return (
-    <div className="fit" style={{ width: Math.round(bx(drawing).w * scale), height: Math.round(bx(drawing).h * scale), ...style }}>
+    <div className="fit" style={{ width: Math.floor(bx(drawing).w * scale), height: Math.floor(bx(drawing).h * scale), ...style }}>
       <div className="bxroot" style={{ width: bx(drawing).w, height: bx(drawing).h, overflow: "hidden", transform: `scale(${scale})` }}>
         <Canvas drawing={drawing} els={els} model={model} onCar={onCar} onTrack={onTrack} onLink={onLink} selected={selected} scale={scale} />
       </div>
@@ -75,16 +75,21 @@ function Canvas({ drawing, els, model, onCar, onTrack, onLink, selected, scale }
   useLayoutEffect(() => { if (win.current) win.current.style.cssText = drawing.mvwinStyle; }, [drawing.mvwinStyle]);
   const canvas = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (canvas.current) canvas.current.style.cssText = drawing.canvasStyle; }, [drawing.canvasStyle]);
-  // size the words for the scale the map is shown at, every time its cars change (the viewer's mapText)
-  useLayoutEffect(() => { if (canvas.current) fitText(canvas.current, scale); }, [model, scale, drawing]);
-  // Concord Shop: its track lines are carried on to touch the car boxes they lead to
-  useLayoutEffect(() => { const cv = canvas.current; if (cv && cv.matches('[data-map="shop:CY"]')) joinLinesToCars(cv, "#5cb8e8"); }, [model, scale, drawing]);
+  // size the words for the scale the map is shown at, every time its cars change (the viewer's mapText), then move captions
+  // off boxes, tags and track lines (the viewer's 2D nudge); again once the web fonts are in, as the viewer waits for them
+  useLayoutEffect(() => {
+    const cv = canvas.current; if (!cv) return;
+    fitText(cv, scale); nudgeLabels(cv);
+    let live = true;
+    document.fonts?.ready.then(() => requestAnimationFrame(() => { if (live && canvas.current) nudgeLabels(canvas.current); }));
+    return () => { live = false; };
+  }, [model, scale, drawing]);
+  // the viewer marks each map (shop:DY, yard:MB …) and a copy of the client's screen (map-exact, data-map = its yard)
+  const exact = !!model.spec.exact;
   return (
     <div className="mvwin" ref={win}>
-      {/* the reference's map id (planSource does the same for 3D): its map-specific CSS (reference.css: Millbrae's tags, END
-          boxes, captions and arrows; Pittsburg ...) is keyed on it - a copy of a client's screen (map-exact) by its yard code */}
-      <div ref={canvas} className={drawing.canvasClass}
-           data-map={/\bmap-exact\b/.test(drawing.canvasClass) ? model.yard : (model.shop ? "shop:" : "yard:") + model.yard}>
+      <div ref={canvas} className={drawing.canvasClass + (exact ? " map-exact" : "")}
+           data-map={exact ? model.yard : (model.shop ? "shop" : "yard") + ":" + model.yard}>
         {els.map((e, i) => {
           if (e.svg) return <Svg key={i} svg={e.svg} />;
           if (e.cell) {

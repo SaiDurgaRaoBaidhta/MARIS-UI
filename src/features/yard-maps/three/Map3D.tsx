@@ -80,12 +80,22 @@ export function Map3D({ model, onCarClick, onTrackClick, onMessage, update = fal
       console.warn("MARIS 3D map:", err);
       onMessage?.("The 3D view could not be built for this map.");
     }
-    const size = () => { if (st) st.size(el.clientWidth, el.clientHeight); };
+    // the stage is as tall as the viewer's fitted map space (its availH + 36): in full screen that runs 34px on under the
+    // bottom bar, as in the reference, so the board, the tracks panel and the view cube sit where it draws them
+    const size = () => {
+      if (!st) return;
+      const body = el.closest<HTMLElement>(".mv-body"), mv = el.closest<HTMLElement>("section.mv");
+      if (!body || !mv) { st.size(el.clientWidth, el.clientHeight); return; }
+      const full = mv.classList.contains("fs"), ft = mv.querySelector<HTMLElement>(".mv-ft")?.offsetHeight ?? 0;
+      const top = body.getBoundingClientRect().top - (full ? mv.getBoundingClientRect().top : 0), padB = full ? -36 : 58;
+      st.size(body.clientWidth, Math.max(160, innerHeight - top - 36 - ft - 2 - padB) + 36);
+    };
     size();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(size) : null;
     ro?.observe(el);
+    addEventListener("resize", size);
     return () => {
-      ro?.disconnect();
+      ro?.disconnect(); removeEventListener("resize", size);
       plan.root.removeEventListener("click", click);
       try { st?.dispose(); } catch { /* already gone */ }
       card.remove();

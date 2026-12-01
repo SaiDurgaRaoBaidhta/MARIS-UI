@@ -1,5 +1,6 @@
 /* Secondary repair (read-only screens): the middleware's clean API (/api/v1/secondary-repair). */
 import { get, post } from "@/shared/api/client";
+import { nonEmptyParams as q } from "@/shared/lib/query";
 
 export interface Code { code: string; description: string }
 export interface StockJob { job: string; doc: number; serialNo: string; quantityIn: number; from: string; workType: string; dateIn: string; carOrEquipment: string; area: string; status: string; dateOut: string }
@@ -12,7 +13,6 @@ export interface Labor { doc: number; date: string; employee: string; position: 
 export interface SubJobDetails { job: string; doc: number; narrative: string[]; repairNarrative: string[]; repairs: Repair[]; labor: Labor[] }
 export interface Printer { description: string; vtam: string }
 
-const q = (o: Record<string, string>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== ""));
 export const stockOptions = () => get<{ statuses: Code[]; longTermStorage: string[] }>("/secondary-repair/stock-inquiry/options");
 export const stockInquiry = (c: { stockNo: string; serialNo: string; status: string; longTermStorage: string }) => get<StockInquiry>(`/secondary-repair/stock-inquiry?${q(c)}`);
 export const openJob = (job: string) => get<Job>(`/secondary-repair/jobs/${encodeURIComponent(job)}`);

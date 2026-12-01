@@ -34,7 +34,7 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
   const s = spec.s ?? 1, ox = spec.x1, oy = spec.y1, code = model.yard, kind = model.shop ? "shop" : "yard";
   const X = (v: number) => Math.round((v - ox) * s), Y = (v: number) => Math.round((v - oy) * s), S = (v: number) => Math.round(v * s);
   const f = el("div", "fit m3d-src") as PlanSource["f"];
-  const root = el("div", "mv-root");
+  const root = el("div", "mv-root bxroot");   // bxroot: the 2D drawing's root, which the reference's 3D reads its captions from (their font and colours)
   const win = el("div", "mvwin");
   // the old screens' colours: by condition on a yard's update map, by home yard on every other map (the 3D stage reads .cond)
   const scheme = model.scheme ?? (model.byCondition ? "condition" : colourScheme(model.yard, model.shop, update)), byCondition = scheme === "condition";
@@ -44,7 +44,8 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
   cv.dataset.map = kind + ":" + code;                       // the 3D module tells the maps apart by this (shop:DY, yard:MB …)
   if (spec.small) cv.classList.add("small");
   if (spec.tiny) cv.classList.add("tiny");
-  if ((spec as { exact?: boolean }).exact) { cv.classList.add("map-exact"); cv.dataset.map = code; }   // a copy of the client's screen (reference v4)
+  const exact = !!(spec as { exact?: boolean }).exact;
+  if (exact) { cv.classList.add("map-exact"); cv.dataset.map = code; }   // a copy of the client's screen (reference v4)
 
   const svg = document.createElementNS(SVGNS, "svg");
   svg.setAttribute("width", cv.style.width);
@@ -129,12 +130,27 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
       const e = el("div", "tag", null, str(1));
       if (it[4]) e.dataset.open = str(4);
       if (/LEAD/.test(str(1))) e.style.transform = "rotate(32deg)";
+      const b = it[5] as { w: number; h: number; fs?: number; rot?: number; band?: [number, number][]; ty?: number; trot?: number } | undefined;
+      if (!(b && typeof b === "object") && kind === "shop")   // a shop tag the screen did not measure (Daly City shop): the Hayward shop's tag, 9px words on an 11px plate as wide as its words
+        ([["height", px(S(11))], ["line-height", px(S(11))], ["padding", "0 " + px(S(3))], ["font-size", px(S(9))], ["font-weight", "500"],
+          ["text-align", "center"], ["box-sizing", "border-box"], ["display", "block"], ["width", "auto"], ["min-width", "0"], ["min-height", "0"]] as [string, string][]).forEach(([k, v]) => e.style.setProperty(k, v, "important"));
+      if (b && typeof b === "object") {   // a tag measured on the client's screen: its own box, words and slant (x, y: the box's top left)
+        ([["width", px(S(b.w))], ["height", px(S(b.h))], ["line-height", px(S(b.h))], ["padding", "0"], ["font-size", px(S(b.fs || 9))], ["font-weight", "500"],
+          ["text-align", "center"], ["box-sizing", "border-box"], ["display", "block"], ["min-width", "0"], ["min-height", "0"]] as [string, string][]).forEach(([k, v]) => e.style.setProperty(k, v, "important"));
+        if (b.rot) { e.style.transformOrigin = "50% 50%"; e.style.transform = "rotate(" + b.rot + "deg)"; }
+        if (b.band) {                     // a tag bent along its track: the strip between the two curved rails, the words turned with it
+          e.style.setProperty("clip-path", "polygon(" + b.band.map(([x, y]) => px(S(x - n(2))) + " " + px(S(y - n(3)))).join(", ") + ")", "important");
+          e.style.setProperty("border-radius", "0", "important");
+          e.innerHTML = '<span style="display:inline-block;transform:translateY(' + (b.ty || 0) + "px) rotate(" + (b.trot || 0) + 'deg)">' + str(1).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</span>";
+        }
+      }
       put(e, n(2), n(3));
     } else if (t === "text") {
       const st = it[4];
       const e = el("div", typeof st === "string" ? "mtxt " + st : "mtxt", typeof st === "object" ? st as Style : null);
       e.innerHTML = str(1);
       e.dataset.cap = (e.textContent ?? "").replace(/\s+/g, " ").trim();   // as the reference: its map CSS and the 3D stage's per-map caption rules key on it
+      e.innerHTML = str(1); e.dataset.cap = (e.textContent || "").replace(/\s+/g, " ").trim();   // the caption's name: the 3D placement and the per-map styles find it by this
       if (st && typeof st === "object" && (st as { textAlign?: string }).textAlign === "center") e.style.transform = "translateX(-50%)";
       put(e, n(2), n(3));
     } else if (t === "title") {
@@ -148,7 +164,8 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
       const e = el("div", "legend-box legend-card", { lineHeight: px(n(3)), fontSize: px(n(4)) });
       const sz = it[5] as { w: number; h: number } | undefined;
       if (sz) Object.assign(e.style, { width: px(S(sz.w)), height: "auto", minHeight: px(S(sz.h)), padding: "8px 12px" });
-      e.innerHTML = byCondition
+      if (sz && exact) ([["width", px(S(sz.w))], ["min-height", px(S(sz.h))], ["border-radius", "2px"]] as [string, string][]).forEach(([k, v]) => e.style.setProperty(k, v, "important"));   // the boxed legend, as the original screen shows it
+      e.innerHTML = (code === "DP" && !exact) || code === "PB"
         ? '<div class="cc">Car Color:</div><div class="go">GO</div><div class="pm">GO &amp; High PM Hours</div><div class="us">USABLE</div><div class="ng">NOGO, TI, PM, etc.</div>'
         : '<div class="hd">Car Home Yard</div><div class="cy">Concord</div><div class="dy">Daly City</div><div class="ry">Richmond</div><div class="hy">Hayward</div>';
       put(e, n(1), n(2));
@@ -176,6 +193,9 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
     } else if (t === "wash") {
       const c = cv.querySelector('[data-track="' + str(1) + '"][data-idx="' + n(2) + '"]');
       if (c) c.classList.add("wash");
+    } else if (t === "mark") {             // a box the client's screen shows picked (light blue, dark words)
+      const c = cv.querySelector('[data-track="' + str(1) + '"][data-idx="' + n(2) + '"]');
+      if (c) c.classList.add(str(3) || "picked");
     }
   });
   // the reference's map view, after drawing (reference v4, enhanceMap's track-line pass): the 3D module reads these marks and

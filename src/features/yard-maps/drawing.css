@@ -2,6 +2,8 @@
  * look exactly the same. Every rule is scoped to .ym-scope. Generated (scratchpad maptest/buildcss.py); edit with care. */
 .ym-scope { --amber: #f5a623; --blue: #2b5c9e; --cr-blue: #2b5c9e; --cy: #2f3cc0; --dy: #e2401d; --hy: #2f9a3a; --ink: #1b2a41; --legend-ry: #c4916a; --line: #e3e9f1; --link: #0080c0; --navy: #1e3a5f; --ry: #b0673d; }
 html[data-theme="dark"] .ym-scope { --amber: #f5a623; --blue: #2b5c9e; --cr-blue: #2b5c9e; --cy: #2f3cc0; --dy: #e2401d; --hy: #2f9a3a; --ink: #1b2a41; --legend-ry: #c4916a; --line: #e3e9f1; --link: #4fb8ea; --navy: #1e3a5f; --ry: #b0673d; }
+/* the reference page's own body text (13px, normal line height, Barlow / Roboto): the map card, its 3D tracks panel and view cube inherit it */
+.ym-scope { font-family: Barlow, Roboto, Arial, sans-serif; font-size: 13px; line-height: normal; }
 .ym-scope .cell.wash { background: rgb(74, 134, 216); border-color: rgb(47, 99, 179); }
 .ym-scope .canvas { position: relative; }
 .ym-scope a.ln, .ym-scope .ln { color: var(--link); text-decoration: underline; cursor: pointer; font-size: 13px; line-height: 15px; }

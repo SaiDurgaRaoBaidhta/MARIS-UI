@@ -6,9 +6,9 @@ import { useEffect, useState } from "react";
 import { BoundScreen } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { narrative, printCarEvents, printEvents, reportOptions, type EventsPrint, type Narrative, type ReportOptions } from "./api";
+import { errText as text } from "@/shared/lib/errors";
+import { pad2 as pad } from "@/shared/lib/dates";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const pad = (n: number) => String(n).padStart(2, "0");
 /** MARIS's screen date (MM-DD-YYYY) */
 const mdy = (d: Date) => `${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${d.getFullYear()}`;
 /** the API's date (yyyy-MM-dd) from a screen date; other text is sent as typed */

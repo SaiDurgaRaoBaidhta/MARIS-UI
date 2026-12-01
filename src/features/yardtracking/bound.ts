@@ -1,13 +1,13 @@
 /* Small helpers the module's pages share: the old pass values a window was opened with, messages, drop-down entries. */
 import { useApp } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { scalarText as str } from "@/shared/lib/values";
+import { at, pick } from "@/shared/lib/lists";
 
 type App = ReturnType<typeof useApp>;
 
-export const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export const str = (v: unknown) => (v == null || typeof v === "object" ? "" : String(v));
-/** a drop-down's entry (1-based) for a value; 0 = none */
-export const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-export const pick = (items: string[], i: number) => (i > 0 ? (items[i - 1] ?? "").trim() : "");
+/** the shared helpers, under the names this module's pages import */
+export { text, str, at, pick };
 
 /**
  * the old pass values a window was opened with: the page's params (app.open(..., params)) and the query of its key

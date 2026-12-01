@@ -12,8 +12,8 @@ import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { toIso, toMdy } from "./dates";
 import { carsStart, checkTime, consistStart, findConsist, invalidBoxes, washCars, washConsist, type Consist } from "./updateApi";
+import { errText as text } from "@/shared/lib/errors";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** CAR-NO1..10 and BAD1..10 by widget, in the old order */
 const CARS = ["Text7", "Text8", "Text2", "Text9", "Text10", "Text11", "Text12", "Text13", "Text14", "Text15"];
 const BADS = ["Text3", "Text16", "Text17", "Text18", "Text19", "Text20", "Text21", "Text22", "Text23", "Text24"];

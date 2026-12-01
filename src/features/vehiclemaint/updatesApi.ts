@@ -1,6 +1,7 @@
 /* Vehicle maintenance updates: the middleware's clean API (/api/v1/vehicle-maintenance): car hours after a test (old VHVM08I:
    VHVM1A5, VHVM8A1), consist status (VHVM10I: VHVM10A, VHVM10C), consist history (VHVM19I: VHYT34A, VHVM19A, VHVM19B). */
 import { get, post } from "@/shared/api/client";
+import { queryOf as q } from "@/shared/lib/query";
 
 export interface CarHours { car: string; location: string; cumulativeHours: number; hoursToNextPm: number; hoursFromLastPm: number; whereIsCar: string }
 export interface Hours { cumulativeHours: number; hoursToNextPm: number; hoursFromLastPm: number }
@@ -14,7 +15,6 @@ export interface HistoryChange {
   conNo: string; dashNo: number; dateInsrv: string; timeInsrv: string; dateInsrvRev: string; status: string; dateInsrvIcs: string; timeInsrvIcs: string; noCarsInd: string;
 }
 
-const q = (p: Record<string, string>) => new URLSearchParams(p).toString();
 export const carHours = (car: string) => get<CarHours>(`/vehicle-maintenance/car-hours/${encodeURIComponent(car)}`);
 export const addTestHours = (car: string, testHours: string) =>
   post<{ message: string; hours: Hours }>(`/vehicle-maintenance/car-hours/${encodeURIComponent(car)}/test-hours`, { testHours });
