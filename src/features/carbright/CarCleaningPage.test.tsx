@@ -18,7 +18,7 @@ describe("Car Thorough Cleaning Report (old VHCBR1I / VHCBR2I), drawn as the old
   it("lists the cars for a home yard and option, two cars per row as the old table", async () => {
     const mw = fakeMiddleware({ ...base, "GET /api/v1/car-bright/cleaning": () => ({ body: LIST }) });
     renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
-    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "1");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "2");
     await userEvent.click(screen.getByLabelText("Cleaning Over Due"));
     await userEvent.click(button("List"));
     await waitFor(() => expect(rowsOf("cntCarInfo")).toHaveLength(2));
@@ -43,7 +43,7 @@ describe("Car Thorough Cleaning Report (old VHCBR1I / VHCBR2I), drawn as the old
     renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
     await userEvent.click(button("Print"));
     expect(await screen.findByText("Please enter a valid home yard.")).toBeInTheDocument();
-    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "2");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "3");
     await userEvent.click(button("Print"));
     await onScreen("VHCBR2I");
     await waitFor(() => expect(rowsOf("cntPrinterdet")[0]).toEqual(["DUBLIN TMZ", "DUBLNHP1"]));
@@ -55,4 +55,75 @@ describe("Car Thorough Cleaning Report (old VHCBR1I / VHCBR2I), drawn as the old
   });
 
   it("is the page of the old screens", () => { for (const c of ["VHCBR1I", "VHCBR2I"]) expect(CLEAN_PAGES[c]).toBeDefined(); });
+});
+
+describe("Home Yard list shows ALL once, first", () => {
+  it("drops the ALL the middleware sends at the end and puts one first", async () => {
+    fakeMiddleware(base);
+    renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
+    const list = field<HTMLSelectElement>("Drop-down_List1");
+    await waitFor(() => expect([...list.options].filter(o => o.value !== "0").map(o => o.text)).toEqual(["ALL", "CY", "DY", "HY", "RY"]));
+    await userEvent.selectOptions(list, "1");
+    expect(list.value).toBe("1");
+    expect(list.selectedOptions[0].text).toBe("ALL");
+  });
+
+  const yardList = () => [...field<HTMLSelectElement>("Drop-down_List1").options].filter(o => o.value !== "0").map(o => o.text);
+
+  it("item 1 is ALL and the middleware gets ALL, item 5 is RY (the number maps to the right yard)", async () => {
+    const mw = fakeMiddleware({ ...base, "GET /api/v1/car-bright/cleaning": () => ({ body: { ...LIST, cars: [] } }) });
+    renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
+    await waitFor(() => expect(yardList()).toEqual(["ALL", "CY", "DY", "HY", "RY"]));
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "1");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(mw.calls("/api/v1/car-bright/cleaning")).toHaveLength(1));
+    expect(Object.fromEntries(mw.calls("/api/v1/car-bright/cleaning")[0].query).homeYard).toBe("ALL");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "5");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(mw.calls("/api/v1/car-bright/cleaning")).toHaveLength(2));
+    expect(Object.fromEntries(mw.calls("/api/v1/car-bright/cleaning")[1].query).homeYard).toBe("RY");
+  });
+
+  it("ALL is a valid yard for Print and reaches the printer window and the print request as ALL", async () => {
+    const mw = fakeMiddleware({ ...base, "POST /api/v1/car-bright/cleaning/print": () => ({ body: { message: "ok" } }) });
+    renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
+    await waitFor(() => expect(yardList()).toHaveLength(5));
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "1");
+    await userEvent.click(button("Print"));
+    await onScreen("VHCBR2I");
+    await waitFor(() => expect(rowsOf("cntPrinterdet")).toHaveLength(1));
+    await userEvent.click(screen.getByText("DUBLIN TMZ"));
+    await userEvent.click(button("Print"));
+    await waitFor(() => expect(mw.calls("/api/v1/car-bright/cleaning/print")).toHaveLength(1));
+    expect(mw.calls("/api/v1/car-bright/cleaning/print")[0].body).toEqual({ homeYard: "ALL", option: "last", printer: "DUBLNHP1" });
+  });
+
+  it("Clear empties the choice (placeholder again) and Print then asks for a home yard", async () => {
+    fakeMiddleware(base);
+    renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
+    await waitFor(() => expect(yardList()).toHaveLength(5));
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "3");
+    await userEvent.click(button("Clear"));
+    expect(field<HTMLSelectElement>("Drop-down_List1").value).toBe("0");
+    await userEvent.click(button("Print"));
+    expect(await screen.findByText("Please enter a valid home yard.")).toBeInTheDocument();
+  });
+
+  it("with an empty or failed home-yards answer the fallback list still has ALL once, first, and works", async () => {
+    fakeMiddleware({ ...base, "GET /api/v1/car-bright/home-yards": () => ({ body: [] }) });
+    renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
+    expect(yardList()).toEqual(["ALL", "CY", "DY", "HY", "RY"]);
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "1");
+    await userEvent.click(button("Print"));
+    await onScreen("VHCBR2I");
+  });
+
+  it("the home-yard check follows the list the middleware sent (a yard not in it is not valid)", async () => {
+    fakeMiddleware({ ...base, "GET /api/v1/car-bright/home-yards": () => ({ body: ["All", "ZZ", "CY"] }) });
+    renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
+    await waitFor(() => expect(yardList()).toEqual(["ALL", "ZZ", "CY"]));
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "2");
+    await userEvent.click(button("Print"));
+    await onScreen("VHCBR2I");
+  });
 });

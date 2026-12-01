@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { currentSession, signOff as endSession } from "@/features/auth/api";
 import type { Session } from "@/features/auth/types";
 import { onSessionExpired } from "@/shared/api/client";
+import { plainTitle } from "@/shared/lib/titles";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Toasts, type Toast } from "@/shared/ui/Toasts";
 
@@ -16,7 +17,7 @@ export type Page =
 
 export const pageLabel = (p: Page) => p.kind === "home" ? "Home" : p.kind === "menu" ? p.section : p.label;
 /** what the path in the top bar calls a page when the page has not said its own title (PageHead does) */
-export const pageTitle = pageLabel;
+export const pageTitle = (p: Page) => plainTitle(pageLabel(p));
 
 interface AppState {
   session: Session | null;

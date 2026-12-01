@@ -2,7 +2,7 @@
  * one list under the box. Arrow keys move, Enter opens, Escape closes, "/" anywhere puts the cursor in the box. */
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { setHome } from "@/features/home/homeState";
-import { MENUS, menuItemOff } from "@/features/menu/api";
+import { MENUS, canUpdateYards, menuItemOff } from "@/features/menu/api";
 import { KNOWN } from "@/features/screens/registry";
 import { splitTitle } from "@/features/screens/ScreenPage";
 import { fetchFleet } from "@/features/yard-tracking/api";
@@ -46,9 +46,11 @@ export function GlobalSearch() {
       for (const g of s.groups || []) for (const it of g.list) { if (it.dis || !it.key || seen.has(it.label) || menuItemOff(s.cap, it.label, app.session)) continue; seen.add(it.label);
         const key = it.key; out.push({ g: "Functions", t: it.label, d: s.cap, go: () => { app.go({ kind: "menu", section: s.cap }); app.open({ kind: "screen", key, label: it.label }); } }); } }
     for (const x of QUICK) if (!seen.has(x.label)) { seen.add(x.label); out.push({ g: "Functions", t: x.label, d: "Quick access", go: () => app.go(x.page) }); }
+    // the System Wide Map (VHYT99I) is a rebuilt page the screen index does not list: found by name and code like the other screens
+    out.push({ g: "Screens", t: `System Wide Map (${canUpdateYards(app.session) ? "Update" : "Inquiry"})`, d: "VHYT99I", k: "VHYT99I", go: () => app.go({ kind: "screen", key: "egl:VHYT99I", label: "System Wide Map" }) });
     for (const [key, info] of Object.entries(KNOWN)) { if (!key.startsWith("egl:") || info.missing) continue;
       const code = key.slice(4); const name = splitTitle(info.title)[1] || info.title;
-      out.push({ g: "Screens", t: name.replace(/^\S+\s*-\s*/, ""), d: code, k: code, go: () => app.go({ kind: "screen", key, label: name }) }); }
+      out.push({ g: "Screens", t: name, d: code, k: code, go: () => app.go({ kind: "screen", key, label: name }) }); }
     return out;
   }, [F, app]);
 

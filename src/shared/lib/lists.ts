@@ -5,3 +5,6 @@ export const at = (items: string[], v: string) => Math.max(0, items.findIndex(x 
 
 /** the item at a 1-based index, trimmed; "" for 0 or an index past the end */
 export const pick = (items: string[], i: number) => (i > 0 ? (items[i - 1] ?? "").trim() : "");
+
+/** a drop-down's items with ALL exactly once, first (as the reference): drops any ALL (any letter case) the list already holds, then puts one in front */
+export const allFirst = (items: string[]) => ["ALL", ...items.filter(x => x.trim().toUpperCase() !== "ALL")];

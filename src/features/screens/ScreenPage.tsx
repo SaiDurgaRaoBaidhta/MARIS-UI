@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { MENUS, menuItemOff } from "@/features/menu/api";
+import { MENUS, canUpdateYards, menuItemOff, passYard } from "@/features/menu/api";
 import { MenuTiles } from "@/features/menu/MenuTiles";
 import { useApp } from "@/shared/lib/app-state";
 import { fillTokens } from "@/shared/lib/tokens";
+import { splitTitle } from "@/shared/lib/titles";
 import { PageHead } from "@/shared/ui/PageHead";
 import { fetchScreen, runAction } from "./api";
 import { liveScreens } from "./live";
 import { LiveScreenPage } from "./LiveScreenPage";
+import { TrainSummaryPage } from "./TrainSummaryPage";
 import { CLEAN_PAGES } from "./cleanPages";
 import { KNOWN, layoutKey } from "./registry";
 import { ScreenFrame } from "./ScreenFrame";
@@ -14,13 +16,7 @@ import { ScreenRenderer, initialValues, type FieldValues } from "./ScreenRendere
 import type { ScreenDef } from "./types";
 const norm = (t: string) => t.replace(/\s+/g, " ").replace(/&/g, "").trim().toLowerCase();
 
-/** "VHRV01I - Vehicle Repair Tracking" -> [code, name] */
-export function splitTitle(t: string): [string, string] {
-  const isCode = (s: string) => /^[A-Z][A-Z0-9.]{2,}[A-Z0-9i]$/.test(s) && (/\d/.test(s) || /[Ii]$/.test(s));
-  const m = /^\s*(\S+)\s*-{1,2}\s*(.+)$/.exec(t); if (m && isCode(m[1])) return [m[1], m[2]];
-  const n = /^(.+?)\s+-{1,2}\s+(\S+)\s*$/.exec(t); if (n && isCode(n[2])) return [n[2], n[1]];
-  return ["", t];
-}
+export { splitTitle };
 
 /** the EGL screen a key stands for: egl:VHIC30I, or a redesigned page whose title starts with the code (statveh -> VHSV01I) */
 export function eglCode(key: string): string {
@@ -47,6 +43,7 @@ export function ScreenPage({ screenKey, label }: { screenKey: string; label: str
       });
   }, [code, screenKey]);
   if (clean) return <>{clean()}</>;
+  if (screenKey === "web:train") return <TrainSummaryPage label={label} />;   // the old consistQuery page: opens empty, Find lists
   if (live === null) return <><PageHead title={label} /><div id="wv-view" /></>;
   return live ? <LiveScreenPage screen={live} label={label} /> : <StaticScreenPage screenKey={screenKey} label={label} />;
 }
@@ -63,7 +60,8 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
 
   useEffect(() => {
     setDef(null); setErr(""); setValues({}); setSelected({}); setRows({}); setUserZoom(1);
-    fetchScreen(layoutKey(screenKey)).then(setDef).catch(() => setErr(`${screenKey.replace(/^egl:/, "")} – referenced by the code but not in the source (never migrated).`));
+    // the key may carry ?field=value for the child page (as the yard maps open Reports)
+    fetchScreen(layoutKey(screenKey.split("?")[0])).then(setDef).catch(() => setErr(`${screenKey.replace(/^egl:/, "")} – referenced by the code but not in the source (never migrated).`));
   }, [screenKey]);
 
   const user = app.session?.user || "";
@@ -128,11 +126,15 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
   }
   if (def.menu) {
     let i = 0;
+    const yard = new URLSearchParams(screenKey.split("?")[1] ?? "").get("yrdTrkgYrd");   // the yard a yard menu was opened for (VHYTM3I)
+    // the yard menu (the reference's one window "VHYTM1I") is Update or Inquiry by role: its maps open the same way
+    const yardMenu = screenKey === "yardmenu", upd = yardMenu && canUpdateYards(app.session);
+    const menuName = yardMenu && !canUpdateYards(app.session) ? (name || label).replace(/\bUpdate\b/, "Inquiry") : name || label;
     const groups = def.menu.map(g => ({ name: g.name, list: g.list.filter(it => !it.off).map(it => ({ label: it.label, i: i++, open: it.to ? () => {
       const to = it.to!;
-      app.open(to.kind === "map" ? { kind: "map", yard: to.yard, shop: to.shop, label: it.label } : { kind: "screen", key: to.key, label: it.label });
+      app.open(to.kind === "map" ? { kind: "map", yard: to.yard, shop: to.shop, label: it.label, ...(upd ? { mode: "update" as const } : {}) } : { kind: "screen", key: passYard(to.key, yard), label: it.label });
     } : undefined })) })).filter(g => g.list.length);
-    return <><PageHead title={name || label} code={code} ver={def.ver.trim()} /><MenuTiles groups={groups} /></>;
+    return <><PageHead title={menuName} code={code} ver={def.ver.trim()} /><MenuTiles groups={groups} /></>;
   }
 
   return (

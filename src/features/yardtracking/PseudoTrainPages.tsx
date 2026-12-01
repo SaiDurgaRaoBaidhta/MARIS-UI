@@ -39,14 +39,16 @@ function Note({ text, error }: { text?: string | null; error?: boolean }) {
 const SUF = ["", "1", "2", "3"];
 const CAR_W = [7, 11, 16, 8, 12, 13, 9, 14, 15, 10];                   // CAR-NO-1 .. 10
 const SUBLOC_W = ["Text2", "Text210", "Text214", "Text215"], YARD_W = ["Text216", "Text2161", "Text2162", "Text2163"];
-const kept09: { yard: string; report: PseudoReport | null; page: number; child: boolean } = { yard: "", report: null, page: 1, child: false };
+const kept09: { yard: string; report: PseudoReport | null; page: number; child: boolean; at: string } = { yard: "", report: null, page: 1, child: false, at: "" };
 
 /** old VHYT09I – Pseudo Status Train: the yards (VHYT09A), List (VHYT09B, VHYT09C), four consists a page, Print (VHYT01I) */
 export function PseudoTrainPage() {
   const app = useApp();
   const link = useLink();
   const passed = link.yrdTrkgYrd ?? "";
-  const [back] = useState(() => kept09.child && !!kept09.report);   // back from VHYT01I
+  const top = app.stack[app.stack.length - 1], here = `${top.kind === "screen" ? top.key : top.kind}#${app.stack.length}`;
+  // back from VHYT01I: only to the very page that opened it (same key, same place on the path), never a page opened later for another yard
+  const [back] = useState(() => kept09.child && !!kept09.report && kept09.at === here);
   const [options, setOptions] = useState<PseudoOptions | null>(null);
   const [yard, setYard] = useState(back ? kept09.yard : "");
   const [report, setReport] = useState<PseudoReport | null>(back ? kept09.report : null);
@@ -102,7 +104,7 @@ export function PseudoTrainPage() {
         if (w === "pbClear") { setReport(null); setPage(1); setMsg(options?.message ?? ""); return; }
         if (w === "Push_Button2" && page > 1) return setPage(page - 1);
         if (w === "Push_Button4" && page < pages) return setPage(page + 1);
-        if (w === "pbPrint") { kept09.child = true; return app.open({ kind: "screen", key: "egl:VHYT01I", label: "Pseudo Status Train Report", params: { yrdTrkgYrd: report?.yard || yard } }); }
+        if (w === "pbPrint") { Object.assign(kept09, { child: true, at: here }); return app.open({ kind: "screen", key: "egl:VHYT01I", label: "Pseudo Status Train Report", params: { yrdTrkgYrd: report?.yard || yard } }); }
         if (w === "Push_Button3") return app.back();
       }} />
   );

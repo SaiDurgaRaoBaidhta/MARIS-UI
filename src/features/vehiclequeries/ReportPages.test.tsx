@@ -93,6 +93,33 @@ describe("Fleet report (old VHFR01I)", () => {
     await press("pbtHardCopy");
     await waitFor(() => expect(mw.calls("/api/v1/vehicle-queries/fleet-report/print")[0]?.body).toEqual({ printer: "DUBLNHP1" }));
   });
+  it("both tables line their numbers up the same way: headings and digits centred over each other, the first column left", async () => {
+    fakeMiddleware({ ...base,
+      "GET /api/v1/vehicle-queries/fleet-report": () => ({ body: { types: [], headings: [], rows: [{ row: 1, name: "Total Cars in Fleet", cells: cells(12) }], goCarsByYard: [{ yard: "CY", cells: cells(4) }] } }) });
+    renderScreen("VHFR01I"); await onScreen("VHFR01I");
+    await waitFor(() => expect(rowsOf("cntAvailGoCars")[0]?.[0]).toBe("CY"));
+    const align = (name: string, sel: "th" | "td") => [...document.querySelectorAll<HTMLElement>(`.frame [data-w="${name}"] ${sel}`)]
+      .filter(c => c.textContent?.trim()).map(c => c.style.textAlign || "left");
+    for (const t of ["cntFleetSummary", "cntAvailGoCars"]) {
+      const heads = align(t, "th"), cellsA = align(t, "td");
+      expect(heads.length).toBe(11);
+      expect(heads[0]).toBe("left");                               // Car Type / Yards
+      expect(heads.slice(1).every(a => a === "center")).toBe(true);  // A .. Total
+      expect(cellsA.every((a, i) => (i % 11 === 0 ? a === "left" : a === "center"))).toBe(true);
+    }
+  });
+
+  it("the summary table follows its box, so there is no empty white beside the Total column (the captured table was frozen at 622px)", async () => {
+    fakeMiddleware({ ...base,
+      "GET /api/v1/vehicle-queries/fleet-report": () => ({ body: { types: [], headings: [], rows: [{ row: 1, name: "Total Cars in Fleet", cells: cells(12) }], goCarsByYard: [{ yard: "CY", cells: cells(4) }] } }) });
+    renderScreen("VHFR01I"); await onScreen("VHFR01I");
+    await waitFor(() => expect(rowsOf("cntFleetSummary")[0]?.[1]).toBe("12"));
+    const table = (name: string) => document.querySelector<HTMLTableElement>(`.frame [data-w="${name}"] table`)!;
+    expect(table("cntFleetSummary").style.width).toBe("");          // no frozen pixel width: the css's width:auto; min-width:100% fills the box
+    expect(table("cntFleetSummary").style.minWidth).toBe("");
+    expect(table("cntAvailGoCars").style.width).toBe("");           // the other table already followed its box
+    expect(table("Container_Details12").style.width).not.toBe("622px");
+  });
 });
 
 describe("Repeater cars (old VHRC01I / VHRC02I)", () => {

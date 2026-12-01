@@ -3,7 +3,7 @@
  * records the result (zoom, the window's and the canvas's inline style, the page width it was laid out for) in
  * public/data/frames.json, and this frame takes it over, scaled to the page width the user has now. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { alignCards, spread, unspread } from "./spread";
+import { alignCards, fillsCard, spread, unspread, webHeight, webWidth } from "./spread";
 import type { ScreenDef } from "./types";
 
 export type FrameInfo = { key: string; zoom: number; win: string; cv: string; cls: string; deskW: number; winW: number };
@@ -38,6 +38,7 @@ function useDeskWidth() {
 function cardFit(win: HTMLElement, cv: HTMLElement) {
   const kids = [...cv.children] as HTMLElement[];
   kids.forEach(k => { k.style.translate = ""; });
+  if (fillsCard(win)) return;           // a web page fills its window: nothing to centre (see spread.ts)
   const cr = cv.getBoundingClientRect(); let l = 1e9, r = -1e9;
   cv.querySelectorAll<HTMLElement>("input, select, textarea, button, .btn, span, div, label, td, th").forEach(e => {
     const q = e.getBoundingClientRect(); if (q.width < 2 || q.height < 2) return;
@@ -60,13 +61,22 @@ export function ScreenFrame({ def, userZoom = 1, children, overlay, live }: { de
   const deskW = useDeskWidth();
   const winRef = useRef<HTMLDivElement>(null), cvRef = useRef<HTMLDivElement>(null);
   const [fitZ, setFitZ] = useState<number | null>(null);
+  const [capH, setCapH] = useState<number | null>(null);     // a zoomed-in web page's canvas height (see webHeight)
   const fit = !/\b(map|maximized)\b/.test(info?.cls || def.cls || "") && !/signon/i.test(def.key);
   // a form (not a menu) spreads to the page width as the reference does: same zoom, its cards and gaps stretch sideways
   const spreads = fit && userZoom === 1 && /\bform\b/.test(info?.cls || def.cls || "") && !/\b(menu|webwin)\b/.test(info?.cls || def.cls || "");
   const baseW = info ? parseFloat(parseStyle(info.cv).width as string) || def.cw : def.cw;
+  const baseH = info ? parseFloat(parseStyle(info.cv).height as string) || def.ch : def.ch;
   useLayoutEffect(() => {
     const win = winRef.current, cv = cvRef.current; if (!fit || !win || !cv) return;
     const lay = () => {
+      if (def.flow && userZoom > 1) {
+        // zoomed in, the card is as tall as the screen below it and scrolls inside, so both scroll bars stay on screen
+        const z = parseFloat(win.style.zoom) || 1, top = (win.parentElement?.getBoundingClientRect().top ?? 0) + (document.scrollingElement?.scrollTop || 0);
+        const foot = (document.querySelector(".mm-foot") as HTMLElement | null)?.offsetHeight || 0, chrome = (win.querySelector<HTMLElement>(".titlebar")?.offsetHeight || 0) + 18;   // title bar + bottom bar + borders
+        const h = webHeight(baseH, z, window.innerHeight - Math.max(0, top) - 14 - foot, chrome);
+        if (h !== capH) { setCapH(h); return; }
+      }
       if (spreads) {
         // the reference's zoom (WM.scale): as big as 115%, smaller only when the window would not fit the page's height or width
         const fr = win.parentElement?.getBoundingClientRect(), foot = (document.querySelector(".mm-foot") as HTMLElement | null)?.offsetHeight || 0;
@@ -94,6 +104,13 @@ export function ScreenFrame({ def, userZoom = 1, children, overlay, live }: { de
   const zoom = Math.max(.1, base * userZoom);   // very wide screens (VHYT11I, 6992px) are drawn as small as the reference draws them
   const winStyle: CSSProperties = { ...(info ? parseStyle(info.win) : { width: def.cw + 2 }), zoom };
   const cvStyle: CSSProperties = info ? parseStyle(info.cv) : { width: def.cw, height: def.ch };
+  // a web page reflows (the reference's cardFit): the card keeps the page's width at every zoom step and its window gets
+  // as many CSS px as that is at the zoom, so what is inside wraps (and scrolls inside the card when it cannot) instead of running off (spread.ts: webWidth)
+  if (def.flow && avail > 0) {
+    const w = webWidth(parseFloat(String(winStyle.width)) || def.cw + 2, base, userZoom, avail);
+    winStyle.width = w + "px"; cvStyle.width = (w - 2) + "px";
+    if (userZoom > 1 && capH != null) cvStyle.height = capH + "px";
+  }
   return (
     <div className="frame" data-screen={def.key} data-live={live}>
       <div ref={winRef} className={/\bwin\b/.test(cls) ? cls : "win " + cls} style={winStyle}>

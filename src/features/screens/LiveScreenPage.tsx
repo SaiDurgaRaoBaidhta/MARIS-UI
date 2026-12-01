@@ -25,16 +25,18 @@ export function LiveScreenPage({ screen, label }: { screen: string; label: strin
   const [values, setValues] = useState<FieldValues>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [userZoom, setUserZoom] = useState(1);
+  const [zooms, setZooms] = useState<Record<string, number>>({});   // the zoom is per window, as in the reference: a child window does not change the one under it
   const sent = useRef<FieldValues>({});
   const queue = useRef(Promise.resolve());
 
   const top = live?.windows.at(-1);
+  const userZoom = (top && zooms[top.id]) || 1;
+  const setUserZoom = (z: number) => { if (top) setZooms(m => ({ ...m, [top.id]: z })); };
 
   // open the screen (fresh, like opening it from the old menu)
   useEffect(() => {
     let current = true;                               // a later open (or leaving the page) supersedes this one
-    setLive(null); setDef(null); setErr(""); setValues({}); sent.current = {};
+    setLive(null); setDef(null); setErr(""); setValues({}); setZooms({}); sent.current = {};
     setBusy(true);
     queue.current = queue.current.then(() => openLive(screen)
       .then(r => { if (current) setLive(r); })

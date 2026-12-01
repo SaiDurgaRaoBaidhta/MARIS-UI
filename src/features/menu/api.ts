@@ -13,3 +13,16 @@ export function menuItemOff(section: string, label: string, session: { role: str
     ...(session.user === "TRBLDESK" ? ["Vehicle Maintenance"] : [])];
   return off.includes(label.trim());
 }
+
+/** the roles whose yard and shop maps open for update (the reference's SESSION.update: towers, shop supervisors, administrators);
+ *  the trouble desk and transportation get the inquiry maps. No session (signed off) is not a role: nothing is held back. */
+export function canUpdateYards(session: { role: string } | null): boolean {
+  return !session || ["TOWER", "SHOP", "ADMIN"].includes(session.role);
+}
+
+/** the windows a yard menu hands its yard to (VHYTM3IW-SAVE / PASSVALUE.YRD-TRKG-YRD): the reports window, pseudo status train, shop activity, yard detail */
+const TAKES_YARD = /^egl:(VHYT27I|VHYT09I|VHYT31I|VHYT02I)(\?|$)/i;
+export function passYard(key: string, yard: string | null): string {
+  if (!yard || !TAKES_YARD.test(key) || /[?&]yrdTrkgYrd=/.test(key)) return key;
+  return key + (key.includes("?") ? "&" : "?") + "yrdTrkgYrd=" + encodeURIComponent(yard);
+}

@@ -16,10 +16,13 @@ const TEN = Array.from({ length: 10 }, () => "");
 
 type App = ReturnType<typeof useApp>;
 
+/** the old screens' completion texts ("TRAIN COMPLETE COMBINED", "CHANGE CONSIST COMPLETED", "TRAIN 201 SUCCESSFULLY CLEARED TO ..."); any other message of the line is a refusal */
+const DONE = /^(?!.*\b(not|invalid|error|cannot|must|fail|problem)\b).*(success|complete|updated|created|cleared|changed|moved)/i;
+
 /** the old screen's message boxes (Information Message) and its message line (a toast) */
 function report(app: App, r: ConsistResult | { message: string; notices: string[] }) {
   void r.notices.reduce((p, n) => p.then(() => app.info(n, "Information Message")), Promise.resolve());
-  if (r.message) app.toast(r.message);
+  if (r.message) app.toast(r.message, DONE.test(r.message) ? "ok" : "err");   // the old message line only said "done" or what was wrong
 }
 
 /** a call to a consist screen: its questions asked and answered, its messages shown; null when it was refused */
@@ -105,8 +108,7 @@ export function ConsistMaintenancePage({ kind }: { kind: keyof typeof SPECS }) {
   const [result, setResult] = useState<ConsistResult | null>(null);
   const [listed, setListed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [line, setLine] = useState("");          // VHCT01I's message line (Text15)
-  const opening = () => spec.start?.().then(r => setValues(v => ({ ...v, ...Object.fromEntries(Object.entries(r.fields).filter(([, x]) => x)) })))
+  const opening = () => spec.start?.().then(r => { setValues(v => ({ ...v, ...Object.fromEntries(Object.entries(r.fields).filter(([, x]) => x)) })); report(app, r); })
     .catch(e => app.toast(text(e), "err"));
   useEffect(() => { void opening(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -123,7 +125,7 @@ export function ConsistMaintenancePage({ kind }: { kind: keyof typeof SPECS }) {
     setResult(r);
     setListed(r.cars.length > 0);
   };
-  const clear = () => { setLine(""); setValues(blank); setCars(TEN); setResult(null); setListed(false); void opening(); };
+  const clear = () => { setValues(blank); setCars(TEN); setResult(null); setListed(false); void opening(); };
 
   const widgets: Record<string, BoundWidget> = {};
   for (const [k, w] of Object.entries(spec.fields)) widgets[w] = { value: values[k] ?? "" };
@@ -132,7 +134,6 @@ export function ConsistMaintenancePage({ kind }: { kind: keyof typeof SPECS }) {
     ws.forEach((w, i) => { widgets[w] = { value: vals[i] }; });
   }
   for (const w of spec.offUntilListed ?? []) widgets[w] = { ...widgets[w], enabled: listed };
-  if (kind === "clear") widgets.Text15 = { value: line };
   const byWidget = Object.fromEntries(Object.entries(spec.fields).map(([k, w]) => [w, k]));
   const carBox = spec.carInput ? spec.columns[spec.carInput.column] : [];
   return (
@@ -145,8 +146,8 @@ export function ConsistMaintenancePage({ kind }: { kind: keyof typeof SPECS }) {
       onPress={w => {
         if (w === spec.action.button) {
           // VHCT01I, as MARIS: an empty Yard Code answers "-YARD INVALID" in the message line, without the open-trouble question
-          if (kind === "clear" && !(values.yard ?? "").trim()) { setLine("-YARD INVALID"); return; }
-          setLine(""); return void send(spec.action.path, true);
+          if (kind === "clear" && !(values.yard ?? "").trim()) { app.toast("-YARD INVALID", "err"); return; }
+          return void send(spec.action.path, true);
         }
         if (w === spec.clear) return clear();
         if (w === spec.ret) return app.back();

@@ -4,6 +4,7 @@
 import { createElement, useMemo, type CSSProperties, type ReactNode } from "react";
 import type { SElement, SNode, ScreenDef } from "./types";
 import { cssColor, type LiveWidget } from "./live";
+import { boxWidth, fluidTable } from "./tableFit";
 
 /* The captured elements keep the reference's own class names (k-grp, k-lbl, k-inp, k-btn, k-tbl …): the reference CSS
  * (styles/reference.css) draws them, inside the same .win / .canvas wrapper the reference has (see ScreenFrame). */
@@ -75,7 +76,7 @@ export const fieldId = (n: SElement, path: string) => String(n.a?.["data-w"] ?? 
 export function ScreenRenderer(p: RendererProps) {
   const C = (n: SElement) => n.c || undefined;
   const body = useMemo(() => p.def.body || [], [p.def]);
-  const render = (n: SNode, path: string, group = "", opt = 0): ReactNode => {
+  const render = (n: SNode, path: string, group = "", opt = 0, box?: number): ReactNode => {
     if (typeof n === "string") return p.fill(n);
     const a = n.a || {};
     const lw = p.live && a["data-w"] ? p.live[String(a["data-w"])] : undefined;
@@ -86,7 +87,8 @@ export function ScreenRenderer(p: RendererProps) {
     if (cls !== (n.c || "")) n = { ...n, c: cls };
     const style = liveStyle(lw, styleOf(n));
     const id = fieldId(n, path);
-    const kids = () => (n.k || []).map((k, i) => render(k, `${path}.${i}`, a["data-w"] ? String(a["data-w"]) : group, a["data-opt"] ? Number(a["data-opt"]) : a["data-w"] ? i + 1 : opt));
+    const boxW = /\bk-tbl\b/.test(cls) ? boxWidth(style) : box;   // a table's box: the table inside follows it (tableFit.ts)
+    const kids = () => (n.k || []).map((k, i) => render(k, `${path}.${i}`, a["data-w"] ? String(a["data-w"]) : group, a["data-opt"] ? Number(a["data-opt"]) : a["data-w"] ? i + 1 : opt, boxW));
     const gl = p.live && group ? p.live[group] : undefined;
 
     if (n.html) return <span key={path} className={cls || undefined} style={style} dangerouslySetInnerHTML={{ __html: n.html }} />;
@@ -146,9 +148,9 @@ export function ScreenRenderer(p: RendererProps) {
         // live: the selected row is the engine's; rows are counted after the heading rows
         let heads = 0;
         for (const sec of tbl.k || []) if (typeof sec !== "string" && sec.t === "tbody") { heads = (sec.k || []).filter(isHead).length; break; }
-        const liveSel = gl && p.onSelect ? ((gl.selected || [])[0] || 0) - 1 + heads : -1;
+        const liveSel = gl && p.onSelect ? ((gl.selected || [])[0] || 0) > 0 ? (gl.selected || [])[0] - 1 + heads : -1 : -1;   // nothing picked (0): no row, not the heading row
         return (
-          <table key={path} className={cls || undefined} style={style}>
+          <table key={path} className={cls || undefined} style={fluidTable(style, box)}>
             {(tbl.k || []).map((sec, si) => {
               if (typeof sec === "string") return null;
               if (sec.t === "colgroup") return <colgroup key={si}>{(sec.k || []).map((c, ci) => typeof c === "string" ? null : <col key={ci} className={c.c} style={styleOf(c)} />)}</colgroup>;
@@ -190,6 +192,8 @@ export function ScreenRenderer(p: RendererProps) {
         return createElement(tag, {
           key: path, className: C(n), style, "data-w": a["data-w"] as string | undefined,
           title: a.title ? String(a.title) : undefined,
+          // a cell of a web page's table (def.flow tables come through here) keeps the columns it spans
+          ...(n.t === "td" || n.t === "th" ? { colSpan: a.colspan ? Number(a.colspan) : undefined, rowSpan: a.rowspan ? Number(a.rowspan) : undefined } : {}),
           ...(off ? { role: "button", "aria-disabled": true } : {}),
           ...(clickable ? { role: "button", tabIndex: 0, onClick: () => p.onPress(a["data-w"] as string | undefined, String(a.title || caption(n)).trim()),
             onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter") p.onPress(a["data-w"] as string | undefined, String(a.title || caption(n)).trim()); } } : {}),

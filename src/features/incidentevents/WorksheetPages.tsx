@@ -1,7 +1,7 @@
 /* Vehicle desk work sheet (old VHIE03I), an event's detail window (VHIE04I) and the symptom history (VHIE07I, the work
  * sheet's Search), drawn as the old screens (BoundScreen) with their widgets bound by their EGL names, as the old
  * VHIE0xIConnections bound them. The work sheet keeps its list and form while a window it opened is in front. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import {
@@ -19,6 +19,7 @@ const CAR_FIELDS = ["Text14", "Text15", "Text16", "Text17", "Text18", "Text19", 
 const FORM: Record<string, keyof EventInput> = { Text2: "car", Text7: "consist", Text5: "location", Text6: "direction", Text721: "speed", Text4: "time",
   Text9: "symptom", Text8: "narrative", Text13: "technician", Text10: "trackingCode", Text12: "actionCode", Text121: "incident" };
 const DELETE_Q = "Are You Absolutely Sure You Want To Delete This Item";
+const DELETE_NONE = "There Was A Problem Adding Data From Your Input";   // VHIE03IS-UPDATE's failure text, the old screen's only answer to Delete with nothing picked
 const inputOf = (e: WorksheetEvent, narrative = e.narrative): EventInput => ({ car: e.car, consist: e.consist, location: e.location, direction: e.direction, speed: e.speed,
   time: e.time, symptom: e.symptom, narrative, technician: e.technician, trackingCode: e.trackingCode, actionCode: e.actionCode, incident: e.incident });
 
@@ -51,6 +52,8 @@ export function WorksheetPage() {
 
   const events = log?.events ?? [];
   const picked = sel ? events[sel - 1] : undefined;
+  const pickedNow = useRef(picked); pickedNow.current = picked;
+  const asking = useRef(false);
   const list = async (d = date) => { const l = await worksheetEvents(iso(d)); setLog(l); setSel(0); if (l.message) app.toast(l.message); };
   const clear = () => { setSel(0); setForm(EMPTY); setCa(""); setCars([]); setDescribed(""); };
   /** after Add / Update / Delete / CreMaint: the old message, the form cleared and the list read again */
@@ -81,9 +84,10 @@ export function WorksheetPage() {
     ...bindFields(FORM, k => ({ value: form[k] })),
     Text11: { value: ca, enabled: false },   // CA-NARR: the old screen opens it on a picked event; the clean update API takes no corrective action (gap)
     ...Object.fromEntries(CAR_FIELDS.map((w, i) => [w, { value: cars[i] ?? "" }])),
-    // the old enable rules: Print once listed, Add / Update / time by the selection, CreMaint for an event without incident
+    // the old enable rules: Print once listed, Add / Update / time by the selection, CreMaint for an event without incident;
+    // Delete (Push_Button61) has no rule in VHIE03IConnections: it is on from the start and stays on
     Push_Button2: { enabled: events.length > 0 },
-    pb1Add: { enabled: !picked }, Push_Button7: { enabled: !!picked }, Push_Button61: { enabled: !!picked },
+    pb1Add: { enabled: !picked }, Push_Button7: { enabled: !!picked }, Push_Button61: { enabled: true },
     pbtCreReqMaint: { enabled: !!picked && !picked.hasIncident && !!o?.createAllowed },
     Text4: { enabled: !!picked },
   }), [date, events, sel, form, ca, cars, picked, o]);
@@ -112,7 +116,20 @@ export function WorksheetPage() {
         if (w === "Push_Button3") return void run(() => list());
         if (w === "pb1Add") return void save(() => addEvent(form));
         if (w === "Push_Button7" && picked) return void save(() => updateEvent(d, picked.number, form));
-        if (w === "Push_Button61" && picked) return void app.confirm(DELETE_Q).then(ok => { if (ok) void save(() => deleteEvent(d, picked.number, form)); });
+        // VHIE03I: clicked -> Message_Prompter1 (always asked, "Delete This Item From Event Log") -> VHIE03IS-DELETE + -UPDATE with the event picked.
+        // Nothing picked: the old screen asks too and its update has nothing to delete (its failure text is the one below).
+        if (w === "Push_Button61") {
+          if (asking.current) return;   // a second click while the question is open
+          asking.current = true;
+          return void app.confirm(DELETE_Q).then(ok => {
+            asking.current = false;
+            if (!ok) return;
+            const now = pickedNow.current;
+            if (!picked) return app.toast(DELETE_NONE, "err");
+            if (!now || now.number !== picked.number) return;   // the list changed under the question
+            void save(() => deleteEvent(d, picked.number, form));
+          });
+        }
         if (w === "pbtCreReqMaint" && picked) return void save(() => fileIncident(d, picked.number, form));
         if (w === "Push_Button5") return clear();
         if (w === "Push_Button6") return open("egl:VHIE01I", "Revenue Incident Log", { from: d, to: d, list: true });
@@ -177,17 +194,17 @@ export function SymptomHistoryPage() {
   const { symptom = "" } = usePageParams<{ symptom: string }>();
   const [days, setDays] = useState("90");
   const [h, setH] = useState<SymptomHistory | null>(null);
-  const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // the old message line (Text1) is a pop-up message in the new UI, not a box
   const list = async () => {
-    if (!symptom) return setMsg("YOU HAVE NOT ENTERED A SYMPTOM CODE TO SEARCH ON");
-    setBusy(true); setMsg("");
-    try { const r = await symptomHistory(symptom, days.trim() || undefined); setH(r); setMsg(r.message ?? ""); }
+    if (!symptom) return app.toast("YOU HAVE NOT ENTERED A SYMPTOM CODE TO SEARCH ON", "err");
+    setBusy(true);
+    try { const r = await symptomHistory(symptom, days.trim() || undefined); setH(r); if (r.message) app.toast(r.message, r.rows.length ? "info" : "err"); }
     catch (e) { app.toast(text(e), "err"); }
     finally { setBusy(false); }
   };
   const widgets: Record<string, BoundWidget> = {
-    Text1: { value: msg }, Text2: { value: days },
+    Text2: { value: days },
     VAGen_Container_Details_DATA_ROW: { rows: (h?.rows ?? []).map(r => [r.type, r.car, r.symptom, r.dateInService, r.timeInService, r.consist, r.incident,
       ...Array.from({ length: 10 }, (_, i) => r.cars[i] ?? ""), r.narrative]), selected: [0] },
   };

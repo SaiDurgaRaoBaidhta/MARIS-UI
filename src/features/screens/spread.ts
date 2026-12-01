@@ -132,3 +132,31 @@ export function alignCards(cv: HTMLElement) {
   cv.style.overflowX = "hidden";
   return true;
 }
+
+/** A web page (a report or JSP page the old system showed in a browser window, class "webwin") is one white page that fills its
+ *  window edge to edge. cardFit slides a window's contents sideways to give them an even margin inside the card; applied to such a
+ *  page it moves the whole white page, leaving the window's blue tint as a bar on one side and pushing the other edge out. */
+export const fillsCard = (win: HTMLElement) => win.classList.contains("webwin");
+
+/** A web page reflows, so zoomed in its window is only as wide as the page has room for at that zoom (the reference's cardFit caps
+ *  the card to the page): `natural` px wide at 100 %, `avail` px of room, drawn at `zoom`. Never wider than it is, never under 200. */
+export const fitWidth = (natural: number, zoom: number, avail: number) => Math.min(natural, Math.max(200, Math.floor(avail / zoom)));
+
+
+
+/** The page-width model of a web window at the page's own zoom (the reference's cardFit, see ScreenFrame): `natural` px wide at 100 %,
+ *  drawn at `base` x `mul` (`mul` is the - 100 % + control), `room` px of page to put it in.
+ *  At 100 % it is as wide as it is (capped to the room). At any other step the card keeps the width it has at 100 % on screen
+ *  (natural x base, capped to the room) and the CONTENTS change size: the window is that width / zoom CSS px wide, so a zoomed-in page reflows
+ *  into fewer CSS px (the way a browser's zoom does) and a zoomed-out one into more. Never under 200 px. */
+export function webWidth(natural: number, base: number, mul: number, room: number): number {
+  const z = Math.max(.1, base * mul);
+  if (!(room > 0)) return natural;
+  if (Math.abs(mul - 1) < .001) return fitWidth(natural, z, room);
+  return Math.max(200, Math.floor(Math.min(natural * base, room) / z));
+}
+
+/** A zoomed-in web page card is never taller than the page's room (its scroll bars, inside the card, stay on screen):
+ *  `natural` px tall canvas, `zoom` drawing zoom, `availH` px of screen below the card's top, `chrome` px of title / bottom bar (CSS px). */
+export const webHeight = (natural: number, zoom: number, availH: number, chrome: number) =>
+  Math.min(natural, Math.max(Math.ceil(160 / zoom), Math.floor(availH / zoom) - chrome));

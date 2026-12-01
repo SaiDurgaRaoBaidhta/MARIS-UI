@@ -62,7 +62,8 @@ export function StatusReportPage({ family }: { family: StatusFamily }) {
   const yards = o?.yards ?? [];
   const statuses = (o?.statuses ?? []).map(s => s.status);
   const printers = o?.printers ?? [];
-  const range = f.option === "base" || f.option === "status" || f.option === "nogo";
+  // old VHYS0xIS-CHK-CHG-1..3 ENABLE-CARS, -4 (Summary) DISABLE-CARS: the car range is open from the start, off only while Summary is ticked
+  const range = f.option !== "summary";
   const widgets = useMemo<Record<string, BoundWidget>>(() => {
     const w: Record<string, BoundWidget> = {
       [fam.status]: { items: statuses, selected: [at(statuses, f.status)] },
@@ -101,7 +102,8 @@ export function StatusReportPage({ family }: { family: StatusFamily }) {
   });
   const tick = (name: string, on: boolean) => {
     const i = fam.toggles.indexOf(name);
-    if (i >= 0) setF(x => ({ ...x, option: on ? OPTIONS[i] : x.option === OPTIONS[i] ? null : x.option }));
+    if (i >= 0) setF(x => ({ ...x, option: on ? OPTIONS[i] : x.option === OPTIONS[i] ? null : x.option,
+      ...(on && OPTIONS[i] === "summary" ? { carFrom: "", carTo: "" } : {}) }));   // CHK-CHG-4 also blanks the range
     return i >= 0;
   };
   // the four option toggles are check boxes inside a box named tbn…: the renderer reports them under their place in the
