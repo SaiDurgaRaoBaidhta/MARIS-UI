@@ -915,6 +915,27 @@ export function createM3D(env) {
             const P = (x, y) => { const q = new DOMPoint(x, y).matrixTransform(M); return [wx(sb.x + q.x), wz(sb.y + q.y)]; };
             const mid = m.map(q => P(q.x, q.y)); track(mid, .2, "svg"); for (let i = 1; i < mid.length; i++) svgSegs.push([mid[i - 1][0], mid[i - 1][1], mid[i][0], mid[i][1]]); });
         }
+        const cornersOf = (e, P) => { const nums = (e.getAttribute("d") || "").match(/-?[\d.]+/g) || [], poly = []; for (let i = 0; i + 1 < nums.length; i += 2) poly.push(P(+nums[i], +nums[i + 1])); return poly; };
+        // a shop building as the Hayward shop shows it: a see-through glass block (floor slab, glass walls and roof, blue edges)
+        const glassBlock = (pts0, maxH = 1.2) => {
+          const poly = [];                                     // its corners: no repeated point, no point in line with its neighbours, not closed twice
+          pts0.forEach(q => { if (!poly.length || Math.hypot(q[0] - poly[poly.length - 1][0], q[1] - poly[poly.length - 1][1]) > 1e-3) poly.push(q); });
+          if (poly.length > 2 && Math.hypot(poly[0][0] - poly[poly.length - 1][0], poly[0][1] - poly[poly.length - 1][1]) < 1e-3) poly.pop();
+          for (let i = 0; i < poly.length && poly.length > 3;) { const a = poly[(i + poly.length - 1) % poly.length], b = poly[i], c = poly[(i + 1) % poly.length];
+            if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-4 * Math.max(1, Math.hypot(c[0] - a[0], c[1] - a[1]))) poly.splice(i, 1); else i++; }
+          if (poly.length < 3) return;
+          const xs = poly.map(q => q[0]), zs = poly.map(q => q[1]), bw = Math.max(...xs) - Math.min(...xs), bd = Math.max(...zs) - Math.min(...zs);
+          const hgt = Math.max(.8, Math.min(maxH, Math.min(bw, bd) * .45)), shp = new THREE.Shape(poly.map(q => new THREE.Vector2(q[0], q[1])));
+          const slab = new THREE.Mesh(new THREE.ShapeGeometry(shp), new THREE.MeshStandardMaterial({ color: 0xd3dee9, roughness: .8, side: THREE.DoubleSide, transparent: true, opacity: .35, depthWrite: false }));
+          slab.rotation.x = Math.PI / 2; slab.position.y = -.008; slab.receiveShadow = true; extras.add(slab);
+          const cap = new THREE.Mesh(new THREE.ShapeGeometry(shp), mats.glass); cap.rotation.x = Math.PI / 2; cap.position.y = hgt; cap.renderOrder = 2; extras.add(cap);
+          const eg = [];
+          poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-3) return;
+            const wall = new THREE.Mesh(new THREE.PlaneGeometry(L, hgt), mats.glass); wall.position.set((a[0] + b[0]) / 2, hgt / 2, (a[1] + b[1]) / 2);
+            wall.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); wall.renderOrder = 2; extras.add(wall);
+            eg.push(a[0], 0, a[1], b[0], 0, b[1], a[0], hgt, a[1], b[0], hgt, b[1], a[0], 0, a[1], a[0], hgt, a[1]); });
+          const eGeo = new THREE.BufferGeometry(); eGeo.setAttribute("position", new THREE.Float32BufferAttribute(eg, 3)); extras.add(new THREE.LineSegments(eGeo, mats.glassEdge));
+        };
         svg.querySelectorAll("line, polyline, path, rect").forEach(e => {
           const sc = (e.getAttribute("stroke") || "").toLowerCase();
           if (skipEl.has(e) || e.classList.contains("ry2d") || e.getAttribute("data-2d") === "only") return;   // (Richmond: the 2D copies of its laid tracks)
@@ -925,12 +946,7 @@ export function createM3D(env) {
           const tag = e.tagName.toLowerCase(), col = e.getAttribute("stroke") || "#222", dash = e.getAttribute("stroke-dasharray");
           if (dyInk && !dyGlass && e.classList.contains("ink-only")) {        // Daly City shop: the S-1 / S-2 / S-3 bay building as a see-through glass block on its 2D outline
             dyGlass = true;
-            const sh = new THREE.Shape(); [[168, 316], [282, 316], [282, 423], [247, 423], [247, 432], [168, 432]].forEach(([x, y], i) => { const [wx3, wz3] = P(x, y); i ? sh.lineTo(wx3, wz3) : sh.moveTo(wx3, wz3); });
-            const hgt = .7, geo = new THREE.ExtrudeGeometry(sh, { depth: hgt, bevelEnabled: false }); geo.rotateX(Math.PI / 2); geo.translate(0, hgt, 0);
-            // no frosted walls / roof over the bays: they washed out the cars inside (they looked see-through when the view is tilted); the building is its outline and a floor tint
-            const floorT = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: 0xe9eef4, roughness: .9, transparent: true, opacity: .55, depthWrite: false, side: THREE.DoubleSide }));
-            floorT.rotation.x = Math.PI / 2; floorT.position.y = .006; extras.add(floorT);
-            extras.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xd6dde5, transparent: true, opacity: .9 })));
+            glassBlock([[168, 316], [282, 316], [282, 423], [247, 423], [247, 432], [168, 432]].map(([x, y]) => P(x, y)));   // as the Hayward shop's building
           }
           if (dyInk && e.classList.contains("ink-only")) return;   // Daly City: no drawn outlines in 3D (the bays building is the glass block; no box round WHEELCUT / WT-1)   // the building's old ground outline: the block shows it now
           if (sc === "#3f8ad5" && tag === "path" && e.getTotalLength) {   // one rail of the original screen's drawing
@@ -951,20 +967,11 @@ export function createM3D(env) {
             if (bw < .05 || bd < .05 || col === "none") return;
             const cxw = (x0 + x1) / 2, czw = (z0 + z1) / 2;
             if (isTowerBox(box(e))) { tower(cxw, czw, bw, bd); return; }
-            if (ryShop && /^#4d5560$/i.test(col)) {             // Richmond shop: the shop building as a frosted white block, as on the Daly City map
-              const hgt = .7, geo = new THREE.BoxGeometry(bw, hgt, bd);   // outline + floor tint: no frosted walls over the cars inside
-              const floorT = new THREE.Mesh(unitPlane, new THREE.MeshStandardMaterial({ color: 0xe9eef4, roughness: .9, transparent: true, opacity: .55, depthWrite: false }));
-              floorT.rotation.x = -Math.PI / 2; floorT.scale.set(bw, bd, 1); floorT.position.set(cxw, .006, czw); extras.add(floorT);
-              const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xd6dde5, transparent: true, opacity: .9 })); ed.position.set(cxw, hgt / 2, czw); extras.add(ed);
-              return;
+            if (ryShop && /^#4d5560$/i.test(col)) {             // Richmond shop: the shop building, as the Hayward shop's (a glass block)
+              glassBlock([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]); return;
             }
-            if (dash) {                                         // dashed outline = a building / pit area: glass walls
-              const hgt = Math.max(.8, Math.min(2, Math.min(bw, bd) * .45)), geo = new THREE.BoxGeometry(bw, hgt, bd);
-              const walls = new THREE.Mesh(geo, mats.glass); walls.position.set(cxw, hgt / 2, czw); walls.renderOrder = 2; extras.add(walls);
-              const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mats.glassEdge); ed.position.copy(walls.position); extras.add(ed);
-              const slab = new THREE.Mesh(unitPlane, new THREE.MeshStandardMaterial({ color: 0xd3dee9, roughness: .8, transparent: true, opacity: .35, depthWrite: false }));
-              slab.rotation.x = -Math.PI / 2; slab.scale.set(bw, bd, 1); slab.position.set(cxw, -.008, czw); slab.receiveShadow = true; extras.add(slab);
-            } else {                                            // solid outline (pits, lifts): a glowing frame on the floor
+            if (dash) glassBlock([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], 2);   // dashed outline = a building / pit area: the glass block
+            else {                                            // solid outline (pits, lifts): a glowing frame on the floor
               const c3 = new THREE.Color(hex(col));
               const fm = new THREE.MeshStandardMaterial({ color: c3, emissive: c3, emissiveIntensity: .6, roughness: .5, side: THREE.DoubleSide });
               const Sp = new Soup(); strip(Sp, [[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]], .035, .07, 0); const fr = Sp.mesh(fm); if (fr) extras.add(fr);
@@ -986,12 +993,8 @@ export function createM3D(env) {
             strip(inks, br, .022, .14, .02); return;
           }
           if (isShop && svg.closest('.canvas[data-map="CY"]') && /^#3aa83a$/i.test(col)) return;   // Concord 3D: no outline round the LIFTS bays
-          if (isShop && svg.closest('.canvas[data-map="CY"]') && /^#4d5560$/i.test(col)) {   // Concord shop: the shop building as a frosted white block, as on the Daly City map
-            const sh = new THREE.Shape(); pts.forEach(([x, z], i) => i ? sh.lineTo(x, z) : sh.moveTo(x, z));
-            const hgt = .7, geo = new THREE.ExtrudeGeometry(sh, { depth: hgt, bevelEnabled: false }); geo.rotateX(Math.PI / 2); geo.translate(0, hgt, 0);
-            const walls = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xf7f9fb, transparent: true, opacity: .42, roughness: .9, depthWrite: false, side: THREE.DoubleSide })); walls.renderOrder = 2; extras.add(walls);
-            extras.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xd6dde5, transparent: true, opacity: .9 })));
-            return;
+          if (isShop && svg.closest('.canvas[data-map="CY"]') && /^#4d5560$/i.test(col)) {   // Concord shop: the shop building, as the Hayward shop's (a glass block)
+            glassBlock(tag === "path" ? cornersOf(e, P) : pts); return;
           }
           if (cyYard && sc === "#0090eb") {
             if (tag === "path" && /z\s*$/i.test(e.getAttribute("d") || "")) { const nums = (e.getAttribute("d").match(/-?[\d.]+/g) || []).map(Number), sh = new THREE.Shape();
@@ -1043,23 +1046,7 @@ export function createM3D(env) {
           if (isTrack(col) && !dash && !isArrow(e) && sc !== "#4a5fd0") { if (!svg.closest('.canvas[data-map="shop:DY"]') || e.classList.contains("dy-on")) track(pts, .2, /^#3f8ad6$/i.test(col) ? "xo" : "svg", e.classList.contains("lead") || ((ryShop || dyOnly || mbYard || pbYard) && Math.max(...pts.map(q => q[1])) - Math.min(...pts.map(q => q[1])) > .05));  for (let i = 1; i < pts.length; i++) svgSegs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]]); }
           else {
             const sw2 = Math.max(.018, (+e.getAttribute("stroke-width") || 1.4) * .014);
-            if (dash && hyShop && tag === "path" && /z\s*$/i.test(e.getAttribute("d") || "")) {   // a closed dashed outline: a glass building, as the PITS box
-              const nums = (e.getAttribute("d").match(/-?[\d.]+/g) || []).map(Number), poly = []; for (let i = 0; i + 1 < nums.length; i += 2) poly.push(P(nums[i], nums[i + 1]));
-              if (poly.length >= 3) {
-                const xs = poly.map(q => q[0]), zs = poly.map(q => q[1]), bw = Math.max(...xs) - Math.min(...xs), bd = Math.max(...zs) - Math.min(...zs);
-                const hgt = Math.max(.8, Math.min(1.2, Math.min(bw, bd) * .45)), shp = new THREE.Shape(poly.map(q => new THREE.Vector2(q[0], q[1])));
-                const slab = new THREE.Mesh(new THREE.ShapeGeometry(shp), new THREE.MeshStandardMaterial({ color: 0xd3dee9, roughness: .8, side: THREE.DoubleSide, transparent: true, opacity: .35, depthWrite: false }));
-                slab.rotation.x = Math.PI / 2; slab.position.y = -.008; slab.receiveShadow = true; extras.add(slab);
-                const cap = new THREE.Mesh(new THREE.ShapeGeometry(shp), mats.glass); cap.rotation.x = Math.PI / 2; cap.position.y = hgt; cap.renderOrder = 2; extras.add(cap);
-                const eg = [];
-                poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-3) return;
-                  const wall = new THREE.Mesh(new THREE.PlaneGeometry(L, hgt), mats.glass); wall.position.set((a[0] + b[0]) / 2, hgt / 2, (a[1] + b[1]) / 2);
-                  wall.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); wall.renderOrder = 2; extras.add(wall);
-                  eg.push(a[0], 0, a[1], b[0], 0, b[1], a[0], hgt, a[1], b[0], hgt, b[1], a[0], 0, a[1], a[0], hgt, a[1]); });
-                const eGeo = new THREE.BufferGeometry(); eGeo.setAttribute("position", new THREE.Float32BufferAttribute(eg, 3)); extras.add(new THREE.LineSegments(eGeo, mats.glassEdge));
-                return;                                         // the glass building stands for the outline: no dotted line as well
-              }
-            }
+            if (dash && hyShop && tag === "path" && /z\s*$/i.test(e.getAttribute("d") || "")) { glassBlock(cornersOf(e, P)); return; }   // a closed dashed outline: a glass building, as the PITS box (no dotted line as well)
             if (ryShop && tag === "line" && +e.getAttribute("x1") === 326) { const y1 = +e.getAttribute("y1"), y2 = +e.getAttribute("y2"); if (e.getAttribute("marker-end")) topArrow(P(322, y1), P(355, 414)); else topArrow(P(322, y1), P(322, y2), true); return; }   // Richmond: the Exchange #1 arrow, in the gap left of the cars
             if (ryShop && tag === "line" && /^#222$/i.test(col) && !e.getAttribute("marker-end")) { topArrow(pts[0], pts[pts.length - 1], true); return; }   // Richmond: the plain guide lines (Exchange #2 frame) over the tracks too
             if (ryShop && tag === "line" && e.getAttribute("marker-end") && Math.abs(+e.getAttribute("x1") - +e.getAttribute("x2")) < 1 && +e.getAttribute("y2") < 200) { topArrow(pts[0], pts[pts.length - 1]); return; }   // Richmond: the Exchange #2 down arrows reach the car, as in 2D
@@ -1824,7 +1811,20 @@ export function createM3D(env) {
         if ((isTag || isBox || e.classList.contains("tlabel")) && !/rotate\(/.test(e.style.transform || "")) { const tx = mesh.position.x, tz = mesh.position.z; let bz = null;   // every map: a track tag sits centred between the rails of its own track
           laid.forEach(([pts]) => { for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx2, bz2] = pts[i + 1]; if (Math.abs(bz2 - az) > .02 * Math.max(1, Math.abs(bx2 - ax))) continue;
             const hx = mesh.scale.x / 2 + .6; if (tx < Math.min(ax, bx2) - hx || tx > Math.max(ax, bx2) + hx) continue; const z = (az + bz2) / 2; if (Math.abs(z - tz) < .45 && (bz === null || Math.abs(z - tz) < Math.abs(bz - tz))) bz = z; } });   // a tag at a track's end lines up with it too
-          if (bz !== null) mesh.position.z = bz; }
+          // a tag the 2D map already draws between the two rails it shows (Hayward shop: its 3D rails are the 2D map's own lines)
+          // stays there, centred between those rails, rather than moving onto a laid centre line that is not under them
+          const cx2 = b.x + b.w / 2, cy2 = b.y + b.h / 2; let railUp = false, railDn = false;
+          if (isShop) root.querySelectorAll('.map-svg [stroke="#3ebbf0"]').forEach(l => { const q = box(l); if (q.h > 3 || cx2 < q.x - 4 || cx2 > q.x + q.w + 4) return;
+            const y = q.y + q.h / 2; if (y < cy2 && cy2 - y < 12) railUp = true; if (y > cy2 && y - cy2 < 12) railDn = true; });
+          if (railUp && railDn) bz = null;
+          if (bz !== null) mesh.position.z = bz;
+          // shop maps, as the Hayward shop shows it: a tag naming a level row of boxes lies on the very track that row's cars
+          // stand on in 3D (the box nearest the tag), centred between its rails, just before the row (yard maps keep theirs)
+          const open = isShop && isTag && e.dataset.open, row = open ? cells.filter(c => tk(c) === open && c._geo && Math.abs(Math.sin(c._geo.ang || 0)) < .05) : [];
+          // (a real row: two boxes or more side by side; a tag never lands on a box - Daly City RR-1A stays above its one box)
+          if (row.length > 1 && Math.max(...row.map(c => c._geo.z)) - Math.min(...row.map(c => c._geo.z)) < .15 && Math.max(...row.map(c => c._geo.x)) - Math.min(...row.map(c => c._geo.x)) > .5) {
+            const near = row.reduce((a, c) => Math.abs(c._geo.x - mesh.position.x) < Math.abs(a._geo.x - mesh.position.x) ? c : a), gap = Math.abs(near._geo.x - mesh.position.x);
+            if (gap < 3 && gap > near._geo.len / 2 + mesh.scale.x / 2 - .05) mesh.position.z = near._geo.z; } }
         marks.push([mesh.position.x, mesh.position.z]);
         const rot = /rotate\(([-\d.]+)deg\)/.exec(e.style.transform || ""); if (rot) mesh.rotation.y = -rot[1] * Math.PI / 180;
         if (dyOnly && text === "RR-2" && isTag) { let bq = null;   // Daly City: the RR-2 tag lies on the diagonal track beside it, turned to follow it
@@ -1887,6 +1887,9 @@ export function createM3D(env) {
         const rrpLeft = (cap, w) => { const m = /^RRP-2([ABC])$/.exec(cap || ""); if (!ryShop || !m) return null;
           const c = root.querySelector('.cell[data-track="RRP-2"][data-idx="' + "ABC".indexOf(m[1]) + '"]'), g = c && c._geo; return g ? (g.x - g.len / 2 - .22) * K + W / 2 - w : null; };   // .22: clear of the car body as the camera sees it (its height leans over the ground)
         const ryRow = [];
+        // Daly City shop, beyond the reference: SS-6A sits on the SS-6 line with 6B / 6C / 6D (they lift off their cars; 6A has none)
+        const dySS6 = [];
+        if (dyOnly) { const first = [...texts]; texts.splice(0, texts.length, ...first.filter(e => !/^SS-6[A-D]$/.test(e.dataset.cap || "")), ...first.filter(e => /^SS-6[B-D]$/.test(e.dataset.cap || "")), ...first.filter(e => e.dataset.cap === "SS-6A")); }
         texts.forEach(e => {
           const b = box(e); if (!inside(b)) return;
           { const sh = dyOnly && { "PIT": [0, -8] }[e.dataset.cap]; if (sh) { b.x += sh[0]; b.y += sh[1]; } }
@@ -1904,11 +1907,13 @@ export function createM3D(env) {
             // Daly City shop: the row captions (01 - 06, SHOP/YARD EXCHANGE, TOWER) stay where the 2D map puts them; a cell name only moves up, clear of the car below it
             // Richmond: a caption keeps its 2D place unless it lies on a track; then it moves just clear of it (pocket / exchange captions stay put)
             const onTrk = y => (ryShop || mbYard || pbYard || ydYard || dyOnly) && trkOcc.some(o => o.x0 < lx1 && o.x1 > lx0 && o.y0 < y + hgt && o.y1 > y);
-            const dyShop = !!root.querySelector('.canvas[data-map="shop:DY"], .canvas[data-map="RY"]'), fixedCap = pbYard || ydYard ? !onTrk(ly) : mbYard ? (!onTrk(ly) || /^([BGC]|PIT)$/.test(e.dataset.cap || "")) : dyShop && (ryShop ? (!onTrk(ly) || /POCKET|EXCHANGE|^RRP-2/.test(e.dataset.cap || "")) : /^(01 - 06|SHOP\/YARDEXCHANGE|TOWER|RR-3|RR-2A|RR-2B)$/.test(e.dataset.cap || ""));
+            const dyShop = !!root.querySelector('.canvas[data-map="shop:DY"], .canvas[data-map="RY"]'), fixedCap = pbYard || ydYard ? !onTrk(ly) : mbYard ? (!onTrk(ly) || /^([BGC]|PIT)$/.test(e.dataset.cap || "")) : dyShop && (ryShop ? (!onTrk(ly) || /POCKET|EXCHANGE|^RRP-2/.test(e.dataset.cap || "")) : /^(01 - 06|SHOP\/YARDEXCHANGE|TOWER|RR-3|RR-2A|RR-2B|RR-2BP)$/.test(e.dataset.cap || ""));
             const hitT = y => hit(y) || onTrk(y);
             let best = 0; if (!exShop && hitT(ly) && !fixedCap) { for (let d = 2; d < 40; d += 2) { if (!hitT(ly - d)) { best = -d; break; } if ((!dyShop || ryShop || mbYard || pbYard || ydYard || dyOnly) && !hitT(ly + d)) { best = d; break; } } }
             if (ryShop && e.dataset.cap === "PIT") { const cb = root.querySelector('.cell[data-track="S3-BP"]'), q = cb && box(cb);   // Richmond: the S3-BP PIT word tucked right under its box, off the crossing tracks
               if (q && Math.abs(b.x + b.w / 2 - (q.x + q.w / 2)) < q.w) best = (q.y + q.h / 2) * SZ + q.h * .62 - ly; }
+            if (dyOnly && e.dataset.cap === "SS-6A" && dySS6.length) best = Math.min(...dySS6.map(q => q[1])) - ly;
+            if (dyOnly && /^SS-6[A-D]$/.test(e.dataset.cap || "")) { dySS6.push([e, ly + best]); }   // Daly City: the SS-6A..6D names share one line (see below)
             e._dy = best / SZ; placed.push({ x0: lx0, x1: lx1, y0: ly + best, y1: ly + best + hgt }); }
           // each caption is its own label at its 2D place on the ground, drawn after the cars so none of them hides it
           const fs = parseFloat(cs.fontSize) || 10, lh = (parseFloat(cs.lineHeight) || fs * 1.2) * (/^(C80|L-30)/.test(e.dataset.cap || "") ? SZ : 1), midLines = cs.textAlignLast === "center", center = cs.textAlign === "center" || midLines;   // a two-name box: each name centred in its own half (the ground is stretched by SZ front to back)

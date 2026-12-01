@@ -333,7 +333,7 @@ body.m3d-pref .frame:has(> .win.map:not(.m3d-ready)) { visibility: hidden; }
   --f-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; --f-m: var(--f-mono);
-  font: 400 14px/1.3 var(--f-body); color: var(--fg);
+  font: 400 13px Barlow, Roboto, Arial, sans-serif; line-height: normal; color: var(--fg);   /* the reference page's body text, which its 3D stage inherits */
 }
 html[data-theme=dark] .m3d-host {
   --stage: #0c131b; --surface: rgba(16, 24, 34, .9); --surface-solid: #121b26; --raise: #182433; --line: #233142; --line-2: #2e3f53; --line2: #2e3f53;
@@ -343,3 +343,44 @@ html[data-theme=dark] .m3d-host {
 /* the "Reset view" button (the old map card's button style) */
 .m3d-host .mv-b { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line2); background: #fff; color: var(--navy); font: 600 13px Roboto, Arial, sans-serif; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .m3d-host .mv-b:hover { background: var(--sky); border-color: var(--blue); color: var(--blue); }
+
+/* per-map caption and tag places the reference has and this copy had missed (reference MARIS-UPDATED_WEB.html, its map view styles):
+ * Daly City shop 3D (RR-2A, RR-2B, RR-3 in the open gaps between the tracks; 01 - 06, SHOP/YARD EXCHANGE, WT-3), Richmond, Millbrae, Pittsburg, Dublin */
+.is3d .canvas[data-map="shop:DY"] .tag[data-open="WT-3"] { top: 441.5px !important; }
+.is3d .canvas[data-map="shop:DY"] .mtxt[data-cap="RR-2A"] { left: 462px !important; top: 283px !important; translate: 0 0 !important; transform: translate(-50%, -50%) !important; }
+.is3d .canvas[data-map="shop:DY"] .mtxt[data-cap="RR-2B"] { left: 447px !important; top: 344px !important; translate: 0 0 !important; transform: translate(-50%, -50%) !important; }
+.is3d .canvas[data-map="shop:DY"] .mtxt[data-cap="RR-3"] { left: 355px !important; top: 288px !important; translate: 0 0 !important; transform: translate(-50%, -50%) rotate(32deg) !important; }
+.is3d .canvas[data-map="shop:DY"] .mtxt[data-cap="01 - 06"] { translate: -22px -2px !important; }
+.is3d .canvas[data-map="shop:DY"] .mtxt[data-cap="SHOP/YARDEXCHANGE"] { translate: 0 calc(5px - 50%) !important; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="T-95"] { left: 334px !important; top: 161px !important; width: 90px !important; height: 12px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 12px !important; font-size: 10px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="W-S"] { left: 187px !important; top: 205px !important; width: 31px !important; height: 12px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 12px !important; font-size: 10px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="W-1"] { left: 27px !important; top: 235px !important; width: 27px !important; height: 11px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 11px !important; font-size: 10px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="W-4"] { left: 27px !important; top: 261px !important; width: 27px !important; height: 12px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 12px !important; font-size: 10px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="W-2"] { left: 27px !important; top: 283px !important; width: 27px !important; height: 12px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 12px !important; font-size: 10px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="W-SN"] { left: 713px !important; top: 234px !important; width: 24px !important; height: 9px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 9px !important; font-size: 9px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="W-1N"] { left: 714px !important; top: 260px !important; width: 24px !important; height: 9px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 9px !important; font-size: 9px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="W-2N"] { left: 713px !important; top: 285px !important; width: 26px !important; height: 8px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 8px !important; font-size: 9px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="Y-1"] { left: 257px !important; top: 386px !important; width: 27px !important; height: 9px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 9px !important; font-size: 9px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="Y-2"] { left: 258px !important; top: 412px !important; width: 28px !important; height: 10px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 10px !important; font-size: 9px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .tag[data-open="Y-3"] { left: 259px !important; top: 439px !important; width: 27px !important; height: 9px !important; min-height: 0 !important; padding: 0 !important; box-sizing: border-box !important; line-height: 9px !important; font-size: 9px !important; text-align: center !important; white-space: nowrap; overflow: hidden; }
+.is3d .canvas[data-map="yard:MB"] .mbox { height: 17px !important; border: 2px solid #4a7fc1 !important; border-radius: 0 !important; background: #eef3fa !important; box-shadow: none !important; box-sizing: border-box !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; font-size: 8px !important; font-weight: 700; color: #1d2b3a !important; line-height: 1 !important; }
+.is3d .canvas[data-map="yard:MB"] .mbox[style*="top: 202px"] { left: 221px !important; top: 202px !important; width: 26px !important; }
+.is3d .canvas[data-map="yard:MB"] .mbox[style*="top: 233px"] { left: 56px !important; top: 232px !important; width: 31px !important; }
+.is3d .canvas[data-map="yard:MB"] .mbox[style*="top: 260px"] { left: 57px !important; top: 259px !important; width: 30px !important; }
+.is3d .canvas[data-map="yard:MB"] .mbox[style*="top: 283px"] { left: 56px !important; top: 282px !important; width: 31px !important; }
+.is3d .canvas[data-map="yard:MB"] .mtxt[data-cap="PIT"] { left: 249px !important; top: 247px !important; font-size: 7px !important; line-height: 9px !important; translate: 0 0 !important; transform: none !important; }
+.is3d .canvas[data-map="yard:MB"] .mtxt[data-cap="B"] { left: 386px !important; top: 247.5px !important; translate: 0 0 !important; transform: none !important; }
+.is3d .canvas[data-map="yard:MB"] .mtxt[data-cap="C"] { left: 386px !important; top: 271.5px !important; translate: 0 0 !important; transform: none !important; }
+.is3d .canvas[data-map="yard:MB"] .mtxt[data-cap="G"] { left: 386px !important; top: 259.5px !important; translate: 0 0 !important; transform: none !important; }
+.is3d .canvas[data-map="yard:PB"] .mtxt[style*="left: 1194px"] { left: 1204px !important; top: 375.8px !important; }
+.is3d .canvas[data-map="yard:PB"] .mtxt[data-cap^="C80"] { left: 134px !important; top: 349px !important; line-height: 14px !important; transform: translate(-50%, -50%) !important; text-align: center !important; }
+.is3d .canvas[data-map="DP"] .mtxt[data-cap^="L-30"] { left: 220px !important; top: 199px !important; line-height: 14px !important; transform: translate(-50%, -50%) !important; text-align: center !important; }
+.is3d .canvas[data-map="RY"] .mtxt[data-cap="SHOP/YARDEXCHANGE #2"] { translate: 32px 0 !important; }
+.is3d .canvas[data-map="RY"] .mtxt[data-cap="RR-2 POCKET"] { translate: 44px -6px !important; }
+.is3d .canvas[data-map="RY"] .mtxt[data-cap="SHOP/YARDEXCHANGE #1"] { translate: 28px 0 !important; }
+.is3d .canvas[data-map="RY"] .mtxt[data-cap="RRP-2A"] { translate: 6px -5.5px !important; }
+.is3d .canvas[data-map="RY"] .mtxt[data-cap="RRP-2B"] { translate: 3px -9.5px !important; }
+.is3d .canvas[data-map="RY"] .mtxt[data-cap="RRP-2C"] { translate: 0px -6.5px !important; }
+/* Daly City shop 3D, beyond the reference: RR-2BP on the open ground left of its track (the reference leaves it on the rails);
+ * SS-6A stays on the SS-6 line with SS-6B / 6C / 6D (kept out of the lift off the tracks in m3dLegacy) */
+.is3d .canvas[data-map="shop:DY"] .mtxt[data-cap="RR-2BP"] { translate: -12px 1px !important; }

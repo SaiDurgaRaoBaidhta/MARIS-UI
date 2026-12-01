@@ -44,6 +44,8 @@ describe("car placement on the drawn yard / shop maps", () => {
         const others = new Set(maps[0].model.others.map(c => c.car));
         // the same cars as the old viewer
         const old = new Set(((viewer as Record<string, string[]>)[y] ?? []).filter(c => all.has(c)));
+        // beyond the old viewer, as the MARIS screen (VHYT90I) draws it: Richmond ST-14 has 17 boxes (ST14TXT16 / ST14TXT17)
+        if (y === "RY") fleet.filter(t => t.id === "ST-14").forEach(t => t.cars.slice(15, 17).forEach(c => { if (c) old.add(digits(c.car)); }));
         expect([...visible].filter(c => !old.has(c)), `${y}: shown now, not in the old viewer`).toEqual([]);
         expect([...old].filter(c => !visible.has(c)), `${y}: shown in the old viewer, not now`).toEqual([]);
         // no car dropped: shown or listed, never both

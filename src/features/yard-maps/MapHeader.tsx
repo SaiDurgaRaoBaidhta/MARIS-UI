@@ -21,8 +21,8 @@ const Svg = ({ d, size = 15, w = 2.2, className }: { d: string; size?: number; w
   <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: d }} />;
 const MV_COL: Record<string, string> = { cy: "#3552c8", dy: "#e2401d", ry: "#c4916a", hy: "#2f9a3a", go: "#2b5c9e", pm: "#c0602a", us: "#2f3cc0", ng: "#d92d20" };
 const iconOf = (t: string) => /refresh/i.test(t) ? I.refresh : /print/i.test(t) ? I.print : "";
-/** the caption the reference shows: the old map screen's own ("ReFresh"), Pseudo Status Train in full */
-const shown = (t: string) => /pseudo stat/i.test(t) ? "Pseudo Status Train" : /^refresh( map)?$/i.test(t.trim()) ? "ReFresh" : t;
+/** the caption the reference shows: the old map screen's own ("Refresh Map" on a yard map, "ReFresh" on a shop map), Pseudo Status Train in full */
+const shown = (t: string) => /pseudo stat/i.test(t) ? "Pseudo Status Train" : t.trim();
 
 export function MapHeader({ drawing, shop, update, buttons, exit, links, onLink, full, onFull, is3d, onMode, can3d, size, onSize }: {
   drawing: Drawing; shop: boolean; update: boolean; buttons: MapButton[]; exit?: MapButton; links: string[]; onLink: (i: number) => void;
@@ -80,7 +80,7 @@ export function MapHeader({ drawing, shop, update, buttons, exit, links, onLink,
               <div className="mv-pop" role="menu" hidden={!menu}>
                 {buttons.map(b => (
                   <button key={b.id} type="button" role="menuitem" disabled={b.disabled} onClick={() => { setMenu(false); b.run(); }}>
-                    {iconOf(b.label) ? <Svg d={iconOf(b.label)} /> : <i />}{/^refresh( map)?$/i.test(b.label.trim()) ? "ReFresh" : b.label}
+                    {iconOf(b.label) ? <Svg d={iconOf(b.label)} /> : <i />}{shown(b.label)}
                   </button>))}
                 {links.map((l, i) => <button key={"l" + i} type="button" role="menuitem" onClick={() => { setMenu(false); onLink(i); }}><i />{l}</button>)}
               </div>
