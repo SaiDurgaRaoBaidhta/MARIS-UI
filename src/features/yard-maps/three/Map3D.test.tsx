@@ -27,9 +27,14 @@ describe("the drawing the 3D stage is built from", () => {
     expect(p.root.querySelectorAll(".tag, .tlabel").length).toBeGreaterThan(10);
   });
 
-  it("colours the update map by status", () => {
-    const p = drawPlanSource(hy.shopSpec as unknown as MapSpec, shopModel(), true);
-    expect((p.root.querySelector('.cell[data-track="S1"][data-idx="1"]') as HTMLElement).classList.contains("c-NOGO")).toBe(true);
+  it("colours a yard's update map by condition, but a shop's update map by home yard, as the old screens do", () => {
+    const at = (p: ReturnType<typeof drawPlanSource>) => p.root.querySelector('.cell[data-track="S1"][data-idx="1"]') as HTMLElement;
+    const yard = drawPlanSource(hy.shopSpec as unknown as MapSpec, { ...shopModel(), shop: false }, true);
+    expect(at(yard).classList.contains("c-NOGO")).toBe(true);
+    expect(yard.root.querySelector(".canvas.cond")).not.toBeNull();
+    const shop = drawPlanSource(hy.shopSpec as unknown as MapSpec, shopModel(), true);
+    expect(at(shop).classList.contains("c-HY")).toBe(true);
+    expect(shop.root.querySelector(".canvas.cond")).toBeNull();
   });
 });
 

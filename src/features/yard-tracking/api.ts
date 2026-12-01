@@ -37,6 +37,32 @@ export async function fetchLabels(yard: string): Promise<Record<string, string>>
   return labels;
 }
 
+/**
+ * The yard update map API of each yard: its cars carry `condition`, the old update screens' GiveAColor (GO, GO with high PM
+ * hours, USABLE, anything else or a train incident: not usable), worked out by the middleware from VEH-STAT, TRAIN_INCD_IND
+ * and HPMHRS. VHSW01A (the fleet) has only the status, without the PM hours or the incident flag.
+ */
+export const CONDITION_APIS: Record<string, string> = {
+  HY: "/yard-tracking/hayward-yard",                 // VHYT05I
+  DP: "/yard-tracking/maps/dublin-update",           // VHYT41I
+  PB: "/yard-tracking/maps/pittsburg-update",        // VHYT51I
+  CY: "/yard-reports/maps/concord-yard",             // VHYT71I
+  RY: "/yard-reports/maps/richmond-yard",            // VHYT91I
+  DY: "/yard-reports/maps/daly-city-yard",           // VHYT106I
+  BS: "/yard-reports/maps/berryessa",                // VHIC02
+};
+
+/** car number -> its condition on the yard's update map ("go" | "go-pm-due" | "usable" | "not-usable"); {} when it cannot be read */
+export async function fetchConditions(yard: string): Promise<Record<string, string>> {
+  const path = CONDITION_APIS[yard]; if (!path) return {};
+  try {
+    const m = await get<{ cars?: { car?: string; condition?: string | null }[] }>(path);
+    const out: Record<string, string> = {};
+    for (const c of m?.cars ?? []) if (c?.car && c.condition) out[c.car.trim()] = c.condition;
+    return out;
+  } catch { return {}; }
+}
+
 let labelled: Promise<Fleet> | null = null;
 /**
  * The fleet with every yard's cars already labelled (orientation marks, "$"), so a map is drawn complete the first time
