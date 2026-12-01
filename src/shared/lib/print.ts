@@ -10,7 +10,7 @@ function snapshot(node: HTMLElement): HTMLElement {
   src.forEach((e, i) => {
     const d = dst[i]; if (!d) return;
     if (e instanceof HTMLSelectElement) [...(d as HTMLSelectElement).options].forEach((o, j) => j === e.selectedIndex ? o.setAttribute("selected", "") : o.removeAttribute("selected"));
-    else if (e instanceof HTMLInputElement && (e.type === "checkbox" || e.type === "radio")) e.checked ? d.setAttribute("checked", "") : d.removeAttribute("checked");
+    else if (e instanceof HTMLInputElement && (e.type === "checkbox" || e.type === "radio")) { if (e.checked) d.setAttribute("checked", ""); else d.removeAttribute("checked"); }
     else if (e instanceof HTMLTextAreaElement) d.textContent = e.value;
     else d.setAttribute("value", e.value);
   });
