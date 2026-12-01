@@ -4,7 +4,7 @@ The new MARIS UI. It is a port of the single-file prototype `../maris-2-v4.html`
 
 ```
 npm install
-npm run dev        # http://localhost:5173, /api proxied to the middleware on http://localhost:8090
+npm run dev        # http://localhost:5173, /api proxied to the middleware on http://localhost:8091
 npm run build      # type-check + production build in dist/
 npm run gen:api    # src/api/openapi.yaml -> src/api/generated/schema.ts
 ```
@@ -123,3 +123,9 @@ npm run dev &  node tools/check-screens.mjs http://localhost:5173   # every scre
 - **Detail / Summary table switching** on the few screens that stack two tables in one place. The second table stays hidden.
 - **Radio sets** are not yet included in the `fields` sent with an action.
 - **Web report pages** (MARIS Print, ColdFusion, NOGO, Train Summary, Availability) are drawn from their captured look. They stay light in the dark theme.
+
+## Repositories
+
+This repo holds only the UI. The middleware it talks to is in the separate **maris-bff** repo
+(run it on port 8091: `PORT=8091 java -jar target/maris-middleware-*.jar --spring.profiles.active=local`).
+Split from the earlier combined `maris-modernization` repo on December 1, 2026, with history.
