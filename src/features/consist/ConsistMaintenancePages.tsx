@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { carLocation, clearTrainStart, consistPost, moveCar, type CarLocation, type ConsistResult } from "./maintenanceApi";
+import { errText as text } from "@/shared/lib/errors";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const nums = (prefix: string, n = 10) => Array.from({ length: n }, (_, i) => prefix + (i + 1));
 const TEN = Array.from({ length: 10 }, () => "");
 

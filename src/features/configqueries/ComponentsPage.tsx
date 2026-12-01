@@ -7,8 +7,8 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { fetchComponentOptions, fetchComponents, type Component, type ComponentOptions, type ComponentSearch } from "./api";
+import { errText as text } from "@/shared/lib/errors";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const EMPTY: ComponentSearch = { stock: "", serial: "", status: "", homeYard: "", equipmentType: "", sort: "1" };
 /** the table's columns, in the old order */
 const COLS: ((c: Component) => string | number)[] = [c => c.car, c => c.homeYard, c => c.equipmentType, c => c.stock, c => c.serial, c => c.position, c => c.status,

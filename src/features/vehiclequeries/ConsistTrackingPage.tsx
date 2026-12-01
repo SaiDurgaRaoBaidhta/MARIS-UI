@@ -11,6 +11,7 @@ import {
 } from "./consistApi";
 import { printerRows, text } from "./bound";
 import { toMdy } from "./dates";
+import { useRun } from "@/shared/hooks/useRun";
 
 const SUBMITTED = "The report is sumitted, please go to your local printer to pick up your report";
 /** the old car colours: red for an incident or a car not fit for service, green for usable, black for GO */
@@ -23,9 +24,8 @@ function useCriteria() {
   const app = useApp();
   const [o, setO] = useState<ConsistOptions | null>(null);
   const [sel, setSel] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
   useEffect(() => { consistOptions().then(setO).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   const print = (f: (vtam: string) => Promise<{ message: string }>) => run(async () => {
     const p = o?.printers[sel - 1]; if (!p) return;
     const r = await f(p.vtam);

@@ -11,14 +11,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pick } from "@/shared/lib/lists";
 import {
   addSerial, buildTruck, fetchAxle, fetchSerialAddOptions, fetchSerialAddStocks, fetchTruck, fetchTruckOptions, updateAxle,
   type Axle, type SerialAddOptions, type Truck, type TruckOptions,
 } from "./updatesApi";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pick = (items: string[], i: number) => (i > 0 ? (items[i - 1] ?? "").trim() : "");
 
 /** VHCF21I – ADD/SCRAP COMPONENT */
 export function SerialAddPage() {

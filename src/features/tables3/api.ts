@@ -1,6 +1,7 @@
 /* Table maintenance 3: the middleware's clean API (/api/v1/tables-3). Component serials: old VHCF49I (list), VHCF50I
  * (detail / update), VHCF51I (serial hours), VHCF52I (serial geo data). Rows are the old records' fields by name. */
 import { get, post } from "@/shared/api/client";
+import { queryOf as q } from "@/shared/lib/query";
 
 export type Row = Record<string, string | number>;
 export interface Stock { stock: string; description: string; text: string }
@@ -14,7 +15,6 @@ export interface GeoChange {
   measuredBy: string; inspector: string; location: string; position: string; car: string;
 }
 
-const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 export const fetchOptions = () => get<{ stocks: Stock[]; warning?: string }>("/tables-3/component-serials/options");
 export const fetchSerials = (car: string, stock: string, serial: string) => get<Rows>(`/tables-3/component-serials?${q({ car, stock, serial })}`);
 export const fetchForm = (row: Row) => post<Form>("/tables-3/component-serials/form", row);

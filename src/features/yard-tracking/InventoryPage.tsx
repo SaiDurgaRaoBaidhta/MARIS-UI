@@ -4,9 +4,9 @@ import { useApp } from "@/shared/lib/app-state";
 import { PageHead } from "@/shared/ui/PageHead";
 import { fetchFleet } from "./api";
 import type { Car, Fleet } from "./types";
+import { pad2 as pad } from "@/shared/lib/dates";
 
 const typeLetter = (c: Car) => /^\D*3\d{3}/.test(c.car) ? "D" : "E";
-const pad = (n: number) => String(n).padStart(2, "0");
 const statCls = (s: string) => s === "GO" ? "" : s === "AWPART" || s === "MODHLD" ? "text-amber-700 dark:text-amber-300" : "text-red-600 dark:text-red-400";
 
 export function InventoryPage({ initialYard = "CY" }: { initialYard?: string }) {

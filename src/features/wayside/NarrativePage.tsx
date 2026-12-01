@@ -7,10 +7,10 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { addNarrative, latestNarrative, stepNarrative, type Narrative, type NarrativeContext } from "./api";
+import { errText as text } from "@/shared/lib/errors";
+import { toText as str } from "@/shared/lib/values";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const EMPTY: NarrativeContext = { incident: "", repairDoc: "", pmDept: "", pmEquipment: "", pmLocation: "", pmCycle: "", pmScheduled: "" };
-const str = (v: unknown) => v == null ? "" : String(v);
 
 export function NarrativePage({ context }: { context?: Partial<NarrativeContext> }) {
   const app = useApp();

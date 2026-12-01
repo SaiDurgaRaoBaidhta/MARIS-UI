@@ -9,9 +9,9 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { homeYards, listCleaning, printCleaning, printers, type Car, type Option, type Printer } from "./api";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 const OPTIONS: Option[] = ["last", "overdue"];
 const VALID = ["CY", "DY", "HY", "RY", "ALL"];
 

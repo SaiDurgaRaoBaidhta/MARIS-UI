@@ -11,12 +11,12 @@ import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { useLink } from "./bound";
+import { errText as message } from "@/shared/lib/errors";
 import {
   activityList, activityOptions, forceClear, printActivity, printCarHistory, printers, pseudoTrains, retrieveTrain,
   type Activity, type ActivityOptions, type Printer, type Trains,
 } from "./miscApi";
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const SUBMITTED = "The report is sumitted, please go to your local printer to pick up your report";
 
 /** a print window's printers (WS70A01, VHYT01IS-INIT-X) as its cntPrinterdet rows, and its Hard Copy */

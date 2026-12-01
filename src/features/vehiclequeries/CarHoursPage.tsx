@@ -6,6 +6,7 @@ import { useApp } from "@/shared/lib/app-state";
 import { carHours, printCarHours, printers, type CarHours, type Printer } from "./api";
 import { printerRows, text } from "./bound";
 import { toIso, toMdy } from "./dates";
+import { useRun } from "@/shared/hooks/useRun";
 
 type Crit = { car: string; from: string; to: string };
 const EMPTY: Crit = { car: "", from: "", to: "" };
@@ -16,10 +17,9 @@ export function CarHoursPage() {
   const [r, setR] = useState<CarHours | null>(null);
   const [printerList, setPrinterList] = useState<Printer[]>([]);
   const [sel, setSel] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
   useEffect(() => { printers().then(setPrinterList).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   const list = () => run(async () => {
     setR(null);
     const h = await carHours(c.car.trim(), toIso(c.from), toIso(c.to));

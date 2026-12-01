@@ -5,25 +5,21 @@
 import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { errText as message } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pick } from "@/shared/lib/lists";
+import { useKeyQuery } from "@/shared/hooks/useKeyQuery";
+import { bindFields } from "@/shared/lib/bind";
 import {
   changeIncident, createOptions, fileIncident, maintainIncident, maintainOptions, maintained, updatable,
   type CreateOptions, type Details, type Editing, type MaintainOptions, type Narrative,
 } from "./vehicleApi";
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** a drop-down's entry (1-based) for a value; 0 = none */
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
 const DIRECTIONS = ["A", "E", "N", "S", "W"];
 const PRIORITIES = ["N", "Y"];
 
 /** the screen key's query (links may carry ?type=…) */
-function useKeyQuery(): URLSearchParams {
-  const app = useApp();
-  const top = app.stack[app.stack.length - 1];
-  const key = top && top.kind === "screen" ? top.key : "";
-  return new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : "");
-}
 
 /** opens the narrative window on the narrative shown (its contract: VHNAR01I query params, as the old PASSVALUE) */
 function openNarrative(app: ReturnType<typeof useApp>, incident: string, list: Narrative[], index: number, text: string, userGroup: string) {
@@ -50,7 +46,7 @@ export function VehicleIncidentPage({ initialType }: { initialType?: string }) {
   const F: Record<string, keyof typeof empty> = { txtCarno: "car", txtSympcd: "symptom", txtDiscvdur: "duration", txtDateincd: "date", txtTimeincd: "time",
     txtLocation: "location", mleNarrative: "narrative" };
   const widgets: Record<string, BoundWidget> = {
-    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: f[k] }])),
+    ...bindFields(F, k => ({ value: f[k] })),
     txtUsergrp: { value: opt?.userGroup ?? "" }, txtDispdateincd: { value: opt?.narrativeDate ?? "" }, txtDisptimeincd: { value: opt?.narrativeTime ?? "" },
     txtNarrno: { value: "1" },
     pbtCreate: { enabled: !!opt && !busy },

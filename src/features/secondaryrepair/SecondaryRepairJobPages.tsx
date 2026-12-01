@@ -9,13 +9,13 @@ import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import * as api from "./jobsApi";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pad2 as pad, todayMdy as today } from "@/shared/lib/dates";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const s = (v: unknown) => v == null ? "" : String(v);
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pad = (n: number) => String(n).padStart(2, "0");
 /** today as the old screens show a date (MM-DD-YYYY) */
-export const today = () => { const d = new Date(); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${d.getFullYear()}`; };
+export { today };
 /** a date typed as the old screens take it (MM-DD-YYYY, MM/DD/YYYY, MMDDYYYY, MM/DD/YY) as the API takes it (yyyy-MM-dd) */
 export function toIso(v: string): string {
   const t = v.trim();

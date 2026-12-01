@@ -9,6 +9,9 @@ import {
   worksheetOptions, type EventInput, type EventLog, type SymptomHistory, type WorksheetEvent, type WorksheetOptions,
 } from "./api";
 import { iso, mdy, text } from "./IncidentEventsPages";
+import { at } from "@/shared/lib/lists";
+import { useRun } from "@/shared/hooks/useRun";
+import { bindFields } from "@/shared/lib/bind";
 
 const EMPTY: EventInput = { car: "", consist: "", location: "", direction: "", speed: "", time: "", symptom: "", narrative: "", technician: "", trackingCode: "", actionCode: "", incident: "" };
 const CAR_FIELDS = ["Text14", "Text15", "Text16", "Text17", "Text18", "Text19", "Text20", "Text21", "Text22", "Text23"];
@@ -39,14 +42,13 @@ export function WorksheetPage() {
   const [ca, setCa] = useState(k.ca);
   const [cars, setCars] = useState<string[]>(k.cars);
   const [described, setDescribed] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
   useEffect(() => { Object.assign(kept, { date, log, sel, form, ca, cars }); }, [date, log, sel, form, ca, cars]);
   // opening: the revenue date, code lists and create access (VHIE03IS-REVTIME, -INITIAL, VHIE03I-CHK_ACCESS)
   useEffect(() => {
     options().then(x => { setO(x); if (!k.date) setDate(mdy(x.revenueDate)); if (x.message) app.toast(x.message); }).catch(e => app.toast(text(e), "err"));
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   const events = log?.events ?? [];
   const picked = sel ? events[sel - 1] : undefined;
   const list = async (d = date) => { const l = await worksheetEvents(iso(d)); setLog(l); setSel(0); if (l.message) app.toast(l.message); };
@@ -76,7 +78,7 @@ export function WorksheetPage() {
     Text1: { value: date },
     VAGen_Container_Details_DATA_ROW: { rows: events.map(e => [e.hasIncident ? "X" : "", e.eventId, e.consist, e.location, e.direction, e.speed, e.time, e.symptom, e.car,
       e.technician, e.narrative, e.trackingCode, e.actionText, e.incident, e.dateInServiceRev, e.dateInService, e.timeInService]), selected: [sel] },
-    ...Object.fromEntries(Object.entries(FORM).map(([w, k]) => [w, { value: form[k] }])),
+    ...bindFields(FORM, k => ({ value: form[k] })),
     Text11: { value: ca, enabled: false },   // CA-NARR: the old screen opens it on a picked event; the clean update API takes no corrective action (gap)
     ...Object.fromEntries(CAR_FIELDS.map((w, i) => [w, { value: cars[i] ?? "" }])),
     // the old enable rules: Print once listed, Add / Update / time by the selection, CreMaint for an event without incident
@@ -125,7 +127,6 @@ export function WorksheetPage() {
 }
 
 const codes = (l: { code: string }[] = []) => l.map(c => c.code);
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 
 /** VHIE04I – Event Log Detail: one logged event (params: the event and its revenue date); Update, Delete, CreReqMaint */
 export function EventDetailPage() {
@@ -146,7 +147,7 @@ export function EventDetailPage() {
     "Drop-down_List1": ["trackingCode", trks] };
   const widgets: Record<string, BoundWidget> = {
     Text1: { value: event?.eventId ?? "" }, Text11: { value: ca },
-    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: form[k] }])),
+    ...bindFields(F, k => ({ value: form[k] })),
     ...Object.fromEntries(Object.entries(L).map(([w, [k, items]]) => [w, { items, selected: [at(items, form[k])] }])),
     Text41: { value: desc(o?.actions, form.actionCode) }, Text81: { value: desc(o?.trackingCodes, form.trackingCode) },
     Push_Button3: { enabled: !!event }, Push_Button6: { enabled: !!event },

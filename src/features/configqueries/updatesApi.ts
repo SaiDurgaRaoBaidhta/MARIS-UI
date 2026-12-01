@@ -1,6 +1,7 @@
 /* Configuration tracking query screens that write, on the clean API (/api/v1/config-queries): add a serial to stock
  * (old VHCF21I), truck inquiry / build (VHCF37I / VHCF35I), axle and gear box maintenance (VHCF06I). */
 import { get, post } from "@/shared/api/client";
+import { queryOf as q } from "@/shared/lib/query";
 
 export interface SerialAddOptions { componentTypes: string[]; actions: string[]; date: string; notices: string[] }
 export interface SerialAddResult { added: boolean; message: string; notices: string[] }
@@ -16,7 +17,6 @@ export interface TruckBuild {
 }
 export interface Axle { message: string; values: Record<string, string>; checkable: string[]; updatable: boolean; notices: string[] }
 
-const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
 export const fetchSerialAddOptions = () => get<SerialAddOptions>("/config-queries/serial-add/options");
 export const fetchSerialAddStocks = (componentType: string) => get<{ stocks: string[]; notices: string[] }>(`/config-queries/serial-add/stocks?${q({ componentType })}`);

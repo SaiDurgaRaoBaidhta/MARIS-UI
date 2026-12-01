@@ -8,8 +8,8 @@ import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { listOverdue, listWashes, type OverdueCar, type Wash } from "./api";
 import { toIso } from "./dates";
+import { errText as text } from "@/shared/lib/errors";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NO_PRINT = "Print is not available yet: the report job has no clean API.";
 const washCells = (w?: Wash) => w ? [w.car, w.date, w.time] : ["", "", ""];
 

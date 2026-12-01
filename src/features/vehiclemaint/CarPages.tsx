@@ -10,12 +10,13 @@ import {
   type Car, type CarFields, type CarOptions, type Entry, type EntryChange, type HistoryOptions,
 } from "./carApi";
 import { toIso, toMdy } from "./dates";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pick } from "@/shared/lib/lists";
+import { bindFields } from "@/shared/lib/bind";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const str = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
 /** a drop-down's entry (1-based) for a value; 0 = none */
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pick = (items: string[], i: number) => (i > 0 ? (items[i - 1] ?? "").trim() : "");
 const param = (name: string) => new URLSearchParams(window.location.search).get(name) ?? "";
 const cameraItems = (o: CarOptions | null) => (o?.cameras ?? []).map(c => `${c.code} ${c.description}`.trim());
 
@@ -59,7 +60,7 @@ export function AddCarPage() {
   const cams = cameraItems(o);
   const locs = o?.batteryLocations ?? [];
   const widgets = useMemo<Record<string, BoundWidget>>(() => ({
-    ...Object.fromEntries(Object.entries(ADD_TEXT).map(([w, k]) => [w, { value: str(car[k]) }])),
+    ...bindFields(ADD_TEXT, k => ({ value: str(car[k]) })),
     ...Object.fromEntries(ADD_ZEROS.map(w => [w, { value: "0" }])),
     "Drop-down_List1": { items: orients, selected: [at(orients, str(car.vagenOrientation))] },
     "Drop-down_List2": { items: cams, selected: [o ? at(o.cameras.map(c => c.code), str(car.cameraCd)) : 0] },
@@ -142,8 +143,8 @@ export function ChangeCarPage() {
   const shown = (f: string) => { const v = str(edit[f]); return v === "" && NUMBERS.has(f) ? "0" : v; };
   const widgets: Record<string, BoundWidget> = {
     Text1: { value: number },
-    ...Object.fromEntries(Object.entries(CHG_TEXT).map(([w, k]) => [w, { value: shown(k), ...(locked(k) ? { enabled: false } : {}) }])),
-    ...Object.fromEntries(Object.entries(CHG_LISTS).map(([w, k]) => [w, { value: str(edit[k]), ...(locked(k) ? { enabled: false } : {}) }])),
+    ...bindFields(CHG_TEXT, k => ({ value: shown(k), ...(locked(k) ? { enabled: false } : {}) })),
+    ...bindFields(CHG_LISTS, k => ({ value: str(edit[k]), ...(locked(k) ? { enabled: false } : {}) })),
     ...Object.fromEntries(CHG_FILLED.map(w => { const { list, keys } = items(w); const k = FILLED_FIELD[w];
       return [w, { items: list, selected: [at(keys, str(edit[k]))], ...(locked(k) ? { enabled: false } : {}) }]; })),
     Push_Button1: { enabled: !!car },
@@ -227,7 +228,7 @@ export function StatusHistoryPage() {
   const picked = sel > 0;
   const widgets: Record<string, BoundWidget> = {
     Text6: { value: incident }, Text7: { value: formIncident },
-    ...Object.fromEntries(Object.entries(fields).map(([w, k]) => [w, { value: form[k] }])),
+    ...bindFields(fields, k => ({ value: form[k] })),
     ...Object.fromEntries(Object.entries(lists).map(([w, [k, items]]) => [w, { items, selected: [at(items, form[k])] }])),
     // the Date / Term / Time Maint columns: VHVM6A1 returns them but the API's entries do not (they stay blank)
     VAGen_Container_Details_DATA_ROW1: { rows: list.map(e => [e.incident, e.timestamp, toMdy(e.date), e.time, e.previousStatus, e.newStatus, e.yard, e.subLocation,

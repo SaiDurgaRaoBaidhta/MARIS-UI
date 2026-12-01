@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { fetchMessages, fetchOptions, printReport, type Code, type IcsCriteria, type IcsOptions, type IcsReport } from "./api";
+import { errText as text } from "@/shared/lib/errors";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BAD_DATE = "You Have Entered an Invalid Date  or A Future Date";
 const PICKUP = "The Report You Requested Has Been Submitted, You Make Pick It Up at your Selected printer";
 
