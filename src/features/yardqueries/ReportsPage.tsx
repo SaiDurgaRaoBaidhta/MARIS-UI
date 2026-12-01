@@ -51,7 +51,7 @@ export function ReportsPage() {
     Container_Details1: { rows: printers.map(p => [p.description, p.vtam]), selected: [printer] },
     Push_Button2: { enabled: printer > 0 && !busy },
     Push_Button3: { enabled: display },
-  }), [yards, codes, c, yardShown, dates, range, printers, printer, busy, display]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }), [yards, codes, c, yardShown, dates, range, printers, printer, busy, display]);
 
   const field: Record<string, keyof Crit> = { Text1: "from", Text2: "to", Text11: "fromCar", Text21: "toCar" };
   const hardCopy = async () => {

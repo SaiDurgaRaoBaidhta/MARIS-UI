@@ -328,7 +328,8 @@ export function RepairDetailPage() {
   const { busy, call } = useCall();
   useEffect(() => { kept09.jobNo = jobNo; kept09.doc = doc; kept09.listed = !!d; }, [jobNo, doc, d]);
   const list = () => call(() => api.repairDetail(jobNo.trim(), Number(doc) || 0)).then(r => { if (r) setD(r); });
-  useEffect(() => { if (back) void list(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps   (VHSR09IS-AFT-SR03I)
+  // VHSR09IS-AFT-SR03I
+  useEffect(() => { if (back) void list(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   // the old buttons stay on; the middleware answers with the old messages when no sub job is listed
   const add = (noRepair: boolean) => call(() => api.addRepairs({ jobNo: d?.job ?? jobNo.trim(), doc: d?.doc ?? (Number(doc) || 0), kitNo: kitNo.trim(), noRepair,
     lines: lines.filter(l => l.stockNo || l.serialNo || l.component || l.faultCode).map(l => ({ ...l, quantity: l.quantity.trim() ? Number(l.quantity) : null })) }),
