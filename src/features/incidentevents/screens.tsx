@@ -1,13 +1,14 @@
-/* The old screens this module replaces: old screen code -> its new page (found by features/screens/cleanPages.ts). */
+/* The old screens this module replaces: old screen code -> its new page (found by features/screens/cleanPages.ts). Each page
+ * draws the old screen's own layout (BoundScreen). */
 import type { ReactNode } from "react";
-import { ConsistLookupPage, IncidentLogPage } from "./IncidentEventsPages";
-import { SymptomHistoryPage, WorksheetPage } from "./WorksheetPages";
+import { ConsistLookupPage, IncidentLogPage, ReportPrinterPage } from "./IncidentEventsPages";
+import { EventDetailPage, SymptomHistoryPage, WorksheetPage } from "./WorksheetPages";
 
 export const CLEAN_SCREENS: Record<string, () => ReactNode> = {
-  VHIE01I: () => <IncidentLogPage />,     // Event and incident log
-  VHIE02I: () => <IncidentLogPage />,     // its printer selection (Print on the same page)
+  VHIE01I: () => <IncidentLogPage />,     // Revenue incident log
+  VHIE02I: () => <ReportPrinterPage />,   // its printer selection (also the work sheet's and an event's Print)
   VHIE03I: () => <WorksheetPage />,       // Vehicle desk work sheet (revenue event log)
-  VHIE04I: () => <WorksheetPage />,       // its event detail (update, delete, create incident on the same page)
+  VHIE04I: () => <EventDetailPage />,     // an event's detail window (update, delete, create incident)
   VHIE06I: () => <ConsistLookupPage />,   // Train or car look up
-  VHIE07I: () => <SymptomHistoryPage />,  // Symptom code history (also the work sheet's Search)
+  VHIE07I: () => <SymptomHistoryPage />,  // Symptom code history (the work sheet's Search)
 };

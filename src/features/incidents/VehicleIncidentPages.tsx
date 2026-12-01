@@ -1,215 +1,194 @@
-/* Vehicle incidents of one car: file one (old VHINC08I), change one (VHINC09I), maintain any incident (VHINC10I).
- * Narratives are added in the narrative window (VHNAR01I), opened with the narrative shown as query params. */
-import { useEffect, useState, type ReactNode } from "react";
-import { useApp } from "@/shared/lib/app-state";
-import { PageHead } from "@/shared/ui/PageHead";
+/* Vehicle incidents of one car, drawn as the old screens (BoundScreen, widgets bound by their EGL names as the old
+ * VHINCxxIConnections bound them): file one (VHINC08I), change one (VHINC09I), maintain any incident (VHINC10I).
+ * "Narr Maint" / "Add Narrative" opens the narrative window (VHNAR01I) over the page; closing it lists the incident again
+ * (the old VHNAR01I closedWidget -> VHINC09IS-AFT-NAR / VHINC10IS-AFT-NAR, which re-read it with VHINC1D). */
+import { useEffect, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
 import {
-  changeIncident, createOptions, fileIncident, maintainIncident, maintainOptions, maintained, narratives, updatable,
+  changeIncident, createOptions, fileIncident, maintainIncident, maintainOptions, maintained, updatable,
   type CreateOptions, type Details, type Editing, type MaintainOptions, type Narrative,
 } from "./vehicleApi";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 disabled:bg-slate-100 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const PENDING = "maris.incidents.narrative";
+/** a drop-down's entry (1-based) for a value; 0 = none */
+const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
+const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
+const DIRECTIONS = ["A", "E", "N", "S", "W"];
+const PRIORITIES = ["N", "Y"];
 
-function Input({ name, value, set, width = "w-24", max, disabled }: { name: string; value: string; set: (v: string) => void; width?: string; max?: number; disabled?: boolean }) {
-  return <label className={label}>{name}<input className={`${field} ${width}`} value={value} maxLength={max} disabled={disabled} onChange={e => set(e.target.value)} /></label>;
-}
-
-function Messages({ error, info }: { error: string; info: string }) {
-  return <>
-    {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-    {info && <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">{info}</p>}
-  </>;
-}
-
-/** the narrative window for an incident, with the narrative shown (contract: VHNAR01I query params) */
-function useNarrativeWindow(screen: string) {
+/** the screen key's query (links may carry ?type=…) */
+function useKeyQuery(): URLSearchParams {
   const app = useApp();
-  return (incident: string, list: Narrative[], index: number, text: string, userGroup: string) => {
-    const n = list[index];
-    const q = new URLSearchParams({ incdNo: incident, narrNo: String(n?.number ?? 1), currentRow: String(index + 1), maxRows: String(list.length),
-      narr: n?.text ?? text, dateNarr: n?.date ?? "", timeNarr: n?.time ?? "", userGrp: n?.userGroup ?? userGroup, storeUserGrp: userGroup });
-    try { sessionStorage.setItem(PENDING, JSON.stringify({ screen, incident })); } catch { /* storage unavailable */ }
-    app.open({ kind: "screen", key: `egl:VHNAR01I?${q}`, label: "Narrative" });
-  };
+  const top = app.stack[app.stack.length - 1];
+  const key = top && top.kind === "screen" ? top.key : "";
+  return new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : "");
 }
 
-/** the incident a page sent to the narrative window before it closed, read once */
-function pendingIncident(screen: string): string {
-  try {
-    const p = JSON.parse(sessionStorage.getItem(PENDING) || "null") as { screen: string; incident: string } | null;
-    if (p?.screen === screen) { sessionStorage.removeItem(PENDING); return p.incident; }
-  } catch { /* storage unavailable */ }
-  return "";
-}
-
-function NarrativeBox({ list, index, setIndex, text, setText, editable, onAdd, canAdd }: {
-  list: Narrative[]; index: number; setIndex: (i: number) => void; text: string; setText: (t: string) => void; editable: boolean; onAdd: () => void; canAdd: boolean;
-}) {
+/** opens the narrative window on the narrative shown (its contract: VHNAR01I query params, as the old PASSVALUE) */
+function openNarrative(app: ReturnType<typeof useApp>, incident: string, list: Narrative[], index: number, text: string, userGroup: string) {
   const n = list[index];
-  return (
-    <div className="mt-4">
-      <div className="mb-1 flex flex-wrap items-center gap-3 text-[13px]">
-        <span>Id <b>{n?.userGroup ?? ""}</b></span><span>Date <b>{n?.date ?? ""}</b></span><span>Time <b>{n?.time ?? ""}</b></span>
-        <span>Narr No <b>{n?.number ?? 1}</b>{list.length > 1 && ` of ${list.length}`}</span>
-        <button type="button" className={`${button} border border-slate-300`} disabled={index <= 0} onClick={() => { setIndex(index - 1); setText(list[index - 1].text); }}>Prv</button>
-        <button type="button" className={`${button} border border-slate-300`} disabled={index >= list.length - 1} onClick={() => { setIndex(index + 1); setText(list[index + 1].text); }}>Nxt</button>
-        {canAdd && <button type="button" className={`${button} border border-slate-300`} onClick={onAdd}>Add Narrative</button>}
-      </div>
-      <textarea aria-label="Narrative" className={`${field} h-32 w-full py-1 font-mono`} maxLength={1000} value={text} disabled={!editable} onChange={e => setText(e.target.value)} />
-    </div>
-  );
+  const q = { incdNo: incident, narrNo: String(n?.number ?? 1), currentRow: String(index + 1), maxRows: String(list.length),
+    narr: n?.text ?? text, dateNarr: n?.date ?? "", timeNarr: n?.time ?? "", userGrp: n?.userGroup ?? userGroup, storeUserGrp: userGroup };
+  app.open({ kind: "screen", key: `egl:VHNAR01I?${new URLSearchParams(q)}`, label: "Narrative", params: q });
 }
 
-function Facts({ d }: { d: Details }) {
-  const items: [string, ReactNode][] = [["Car No", d.car], ["Con No", d.consist], ["Incd Type", d.type], ["Incd Stat", d.status], ["Date of Incd", d.date],
-    ["Time of Incd", d.time], ["Disc Dur", d.duration], ["Cum Hrs/Min", `${d.cumulativeHours}:${String(d.cumulativeMinutes).padStart(2, "0")}`],
-    ["Date / Time / Term Last", `${d.lastUpdate.date} ${d.lastUpdate.time} ${d.lastUpdate.terminal}`],
-    ["Date / Time / Term Maint", `${d.maintenanceUpdate.date} ${d.maintenanceUpdate.time} ${d.maintenanceUpdate.terminal}`], ["Cars in consist", d.carsInConsist]];
-  return <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 text-[13px] md:grid-cols-4">{items.map(([k, v]) => <div key={k}><dt className="text-slate-500">{k}</dt><dd className="font-mono">{v}</dd></div>)}</dl>;
-}
-
-/** old VHINC08I: file a vehicle incident (Incident Yard, Incident Shop - NOGO, revenue problem fix) */
-export function VehicleIncidentPage({ initialType = "YRD" }: { initialType?: string }) {
-  const [type, setType] = useState(initialType);
+/** VHINC08I – file a vehicle incident (Incident Yard YRD, Incident Shop - NOGO SHP, revenue problem fix REV) */
+export function VehicleIncidentPage({ initialType }: { initialType?: string }) {
+  const app = useApp();
+  const params = usePageParams<{ type: string }>();
+  const q = useKeyQuery();
+  const type = (initialType || params.type || q.get("type") || q.get("typeInd") || "YRD").toUpperCase();
   const [opt, setOpt] = useState<CreateOptions | null>(null);
   const empty = { car: "", symptom: "", duration: "", date: "", time: "", location: "", narrative: "" };
   const [f, setF] = useState(empty);
-  const [incident, setIncident] = useState(() => pendingIncident("VHINC08I"));
-  const [list, setList] = useState<Narrative[]>([]);
-  const [index, setIndex] = useState(0);
-  const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
-  const openNarrative = useNarrativeWindow("VHINC08I");
-  const set = (k: keyof typeof empty) => (v: string) => setF(x => ({ ...x, [k]: v }));
-  const load = (t: string) => createOptions(t).then(o => { setOpt(o); setF({ ...empty, date: o.date, duration: o.duration }); setError(""); }).catch(e => setError(message(e)));
-  useEffect(() => { void load(type); }, [type]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (incident) narratives(incident).then(l => { setList(l); setIndex(0); }).catch(e => setError(message(e))); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // opening (VHINC08IS-ENTRY): the title, the date, the discovered duration and the narrative's date / time / id
+  const load = () => createOptions(type).then(o => { setOpt(o); setF({ ...empty, date: o.date, duration: o.duration }); }).catch(e => app.toast(message(e), "err"));
+  useEffect(() => { void load(); }, [type]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const F: Record<string, keyof typeof empty> = { txtCarno: "car", txtSympcd: "symptom", txtDiscvdur: "duration", txtDateincd: "date", txtTimeincd: "time",
+    txtLocation: "location", mleNarrative: "narrative" };
+  const widgets: Record<string, BoundWidget> = {
+    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: f[k] }])),
+    txtUsergrp: { value: opt?.userGroup ?? "" }, txtDispdateincd: { value: opt?.narrativeDate ?? "" }, txtDisptimeincd: { value: opt?.narrativeTime ?? "" },
+    txtNarrno: { value: "1" },
+    pbtCreate: { enabled: !!opt && !busy },
+  };
   const create = async () => {
     if (!opt) return;
-    setBusy(true); setError(""); setInfo("");
+    setBusy(true);
     try {
       const r = await fileIncident({ type, ...f, narrativeDate: opt.narrativeDate, narrativeTime: opt.narrativeTime });
-      setInfo([r.message, ...r.warnings].join(" ")); setIncident(r.incident); setList([]); setF({ ...empty, date: opt.date, duration: opt.duration });
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+      setBusy(false);
+      await app.info([r.message, ...r.warnings].join(" "), "Information Message");   // msgSuccessstore, then the window starts again
+      setF({ ...empty, date: opt.date, duration: opt.duration });
+    } catch (e) { app.toast(message(e), "err"); } finally { setBusy(false); }
   };
   return (
-    <>
-      <PageHead title={opt?.title ?? "Vehicle Tracking"} code="VHINC08I" />
-      <section aria-label="Incident" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Incident Type<select className={field} value={type} onChange={e => setType(e.target.value)}>
-            {["YRD", "SHP", "REV"].map(t => <option key={t} value={t}>{t}</option>)}</select></label>
-          <Input name="Car No" value={f.car} set={set("car")} max={4} />
-          <Input name="Symptom Code" value={f.symptom} set={set("symptom")} max={4} />
-          <label className={label}>Discovered Dur<input className={`${field} w-16`} list="durations" value={f.duration} maxLength={1} onChange={e => set("duration")(e.target.value)} /></label>
-          <datalist id="durations">{opt?.durations.map(d => <option key={d.code} value={d.code}>{d.description}</option>)}</datalist>
-          <Input name="Date of Incident" value={f.date} set={set("date")} width="w-32" max={10} />
-          <Input name="Time of Incident" value={f.time} set={set("time")} width="w-20" max={4} />
-          <Input name="Location" value={f.location} set={set("location")} max={4} />
-          {incident && <span className="text-[13px]">Incident No <b>{incident}</b></span>}
-        </div>
-        {list.length > 0
-          ? <NarrativeBox list={list} index={index} setIndex={setIndex} text={list[index]?.text ?? ""} setText={() => {}} editable={false} canAdd
-              onAdd={() => openNarrative(incident, list, index, "", opt?.userGroup ?? "")} />
-          : <NarrativeBox list={[]} index={0} setIndex={() => {}} text={f.narrative} setText={set("narrative")} editable canAdd={!!incident}
-              onAdd={() => openNarrative(incident, list, 0, f.narrative, opt?.userGroup ?? "")} />}
-        <div className="mt-4 flex gap-3">
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !opt} onClick={create}>Create</button>
-          <button type="button" className={`${button} border border-slate-300`} onClick={() => { setIncident(""); setList([]); setInfo(""); void load(type); }}>Clear</button>
-        </div>
-        <Messages error={error} info={info} />
-      </section>
-    </>
+    <BoundScreen code="VHINC08I" title={opt?.title} widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setF(x => ({ ...x, [F[w]]: String(v) })); }}
+      onPress={w => {
+        if (w === "pbtCreate") return void create();
+        if (w === "pbtClear") return void load();
+        if (w === "pbtReturn") return app.back();
+      }} />
   );
 }
 
-/** old VHINC09I (change an incident) and VHINC10I (maintain any incident): List, edit, Update */
-function ChangePage({ screen, maintain }: { screen: "VHINC09I" | "VHINC10I"; maintain: boolean }) {
-  const [no, setNo] = useState(() => pendingIncident(screen));
+type Form = { status: string; type: string; symptom: string; duration: string; speed: string; direction: string; location: string; deferredPriority: string;
+  hours: string; minutes: string };
+const NO_FORM: Form = { status: "", type: "", symptom: "", duration: "", speed: "", direction: "", location: "", deferredPriority: "", hours: "", minutes: "" };
+
+/* the incident listed, kept while the narrative window is open over the page */
+type Kept = { no: string; listed: boolean; child: boolean };
+const NONE: Kept = { no: "", listed: false, child: false };
+const kept: Record<"VHINC09I" | "VHINC10I", Kept> = { VHINC09I: { ...NONE }, VHINC10I: { ...NONE } };
+/** a fresh opening starts empty; back from the narrative window it lists the incident again */
+const restored = (code: "VHINC09I" | "VHINC10I") => { if (!kept[code].child) kept[code] = { ...NONE }; kept[code].child = false; return kept[code].no; };
+
+/** VHINC09I (change an incident of the user's types) and VHINC10I (maintain any incident): List, edit, Update */
+function ChangePage({ code, maintain }: { code: "VHINC09I" | "VHINC10I"; maintain: boolean }) {
+  const app = useApp();
+  const [no, setNo] = useState(() => restored(code));
   const [d, setD] = useState<Details | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [opt, setOpt] = useState<MaintainOptions | null>(null);
-  const [f, setF] = useState({ status: "", type: "", symptom: "", duration: "", speed: "", direction: "", location: "", deferredPriority: "", hours: "0", minutes: "0" });
+  const [f, setF] = useState<Form>(NO_FORM);
   const [index, setIndex] = useState(0);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
-  const openNarrative = useNarrativeWindow(screen);
-  const set = (k: keyof typeof f) => (v: string) => setF(x => ({ ...x, [k]: v }));
+  useEffect(() => { kept[code].no = no; }, [code, no]);
+
   const show = (x: Details, e: Editing | null) => {
-    setD(x); setEditing(e); setIndex(0); setText(x.narratives[0]?.text ?? "");
+    setD(x); setEditing(e); setIndex(0);
     setF({ status: x.status, type: x.type, symptom: x.symptom, duration: x.duration, speed: x.speed, direction: x.direction, location: x.location,
       deferredPriority: x.deferredPriority, hours: String(x.cumulativeHours), minutes: String(x.cumulativeMinutes) });
   };
+  // List: VHINC09IS-RET-INCD / VHINC10IS-RET-INCD (VHINC1D, VHINC9A)
   const list = async (incident = no) => {
-    setBusy(true); setError(""); setInfo(""); setD(null);
+    setBusy(true);
     try {
       if (maintain) show(await maintained(incident.trim()), null);
       else { const r = await updatable(incident.trim()); show(r.incident, r.editing); }
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+      kept[code].listed = true;
+    } catch (e) { app.toast(message(e), "err"); } finally { setBusy(false); }
   };
   useEffect(() => {
-    if (maintain) maintainOptions().then(setOpt).catch(e => setError(message(e)));
-    if (no) void list(no);
+    if (maintain) maintainOptions().then(setOpt).catch(e => app.toast(message(e), "err"));   // VHINC10IS-ENTRY: statuses, durations
+    if (kept[code].listed && kept[code].no) void list(kept[code].no);                          // back from the narrative window
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const clear = () => { setD(null); setEditing(null); setNo(""); setF(NO_FORM); setIndex(0); kept[code] = { ...NONE }; };
+  const narrs = d?.narratives ?? [];
+  const n = narrs[index];
   const update = async () => {
     if (!d) return;
-    setBusy(true); setError(""); setInfo("");
+    setBusy(true);
     try {
+      const text = n?.text ?? "";
       const r = maintain
         ? await maintainIncident(d.incident, { status: f.status, type: f.type, symptom: f.symptom, duration: f.duration, speed: f.speed, direction: f.direction,
           location: f.location, deferredPriority: f.deferredPriority, cumulativeHours: Number(f.hours) || 0, cumulativeMinutes: Number(f.minutes) || 0,
           narrative: text, narrativeIndex: index })
         : await changeIncident(d.incident, { symptom: f.symptom, speed: f.speed, direction: f.direction, location: f.location, narrative: text, narrativeIndex: index });
-      setInfo(r.message);
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+      if (maintain) await app.info(r.message, "Information Message"); else app.toast(r.message, "ok");
+      await list(d.incident);
+    } catch (e) { app.toast(message(e), "err"); } finally { setBusy(false); }
   };
-  const details = maintain || !!editing?.details;
-  const speed = maintain || !!editing?.speedAndDirection;
+
+  const listed = !!d;
+  const details = listed && (maintain || !!editing?.details);
+  const speed = listed && (maintain || !!editing?.speedAndDirection);
+  const statuses = (opt?.statuses ?? []).map(s => s.code);
+  const durations = maintain ? opt?.durations ?? [] : d?.duration ? [d.duration] : [];
+  const lu = d?.lastUpdate, mu = d?.maintenanceUpdate;
+  const widgets: Record<string, BoundWidget> = {
+    txtIncdno: { value: no, enabled: !listed }, pbtList: { enabled: !listed && !busy },
+    txtCarno: { value: d?.car ?? "" }, txtCondashno: { value: d?.consist ?? "" }, txtCarsincon: { value: d?.carsInConsist ?? "" },
+    txtDateincd: { value: d?.date ?? "" }, txtTimeincd: { value: d?.time ?? "" },
+    txtSympcd: { value: f.symptom, enabled: details }, txtLocation: { value: f.location, enabled: details }, txtSpeed: { value: f.speed, enabled: speed },
+    ddlDirection: { items: DIRECTIONS, selected: [at(DIRECTIONS, f.direction)], enabled: speed },
+    ddlDiscvdur: { items: durations, selected: [at(durations, f.duration)], enabled: maintain && listed },
+    // VHINC09I: the deferred priority shows; the clean update API does not take it, so it stays off there
+    ddlDefprty: { items: PRIORITIES, selected: [at(PRIORITIES, f.deferredPriority)], enabled: maintain && listed },
+    txtDatelast: { value: lu?.date ?? "" }, txtTimelast: { value: lu?.time ?? "" }, txtTermlast: { value: lu?.terminal ?? "" },
+    txtDatemaint: { value: mu?.date ?? "" }, txtTimemaint: { value: mu?.time ?? "" }, txtTermmaint: { value: mu?.terminal ?? "" },
+    mleNarrative: { value: n?.text ?? "" },
+    txtUsergrp: { value: n?.userGroup ?? "" }, txtDispdateincd: { value: n?.date ?? "" }, txtDisptimeincd: { value: n?.time ?? "" },
+    txtNarrno: { value: n ? String(n.number) : "" },
+    pbtPrev: { enabled: index > 0 }, pbtNext: { enabled: index < narrs.length - 1 },
+    pbtNarr: { enabled: listed && (maintain || !!editing?.narratives) },
+    ...(maintain
+      ? {
+        ddlIncdstat: { items: statuses, selected: [at(statuses, f.status)], enabled: listed },
+        txtIncdType: { value: f.type },
+        txtCumhrs: { value: f.hours, enabled: listed }, Text1: { value: f.minutes, enabled: listed },
+        pbtChange: { enabled: listed && !busy },
+      }
+      : {
+        txtIncdstat: { value: d?.status ?? "" },
+        txtCumhrs: { value: d ? `${d.cumulativeHours}:${String(d.cumulativeMinutes).padStart(2, "0")}` : "" },
+        pbtUpdate: { enabled: details && !busy },
+      }),
+  };
+  const F: Record<string, keyof Form> = { txtSympcd: "symptom", txtLocation: "location", txtSpeed: "speed", ...(maintain ? { txtCumhrs: "hours", Text1: "minutes" } : {}) };
+  const lists: Record<string, [keyof Form, string[]]> = { ddlDirection: ["direction", DIRECTIONS], ddlDiscvdur: ["duration", durations],
+    ddlDefprty: ["deferredPriority", PRIORITIES], ddlIncdstat: ["status", statuses] };
   return (
-    <>
-      <PageHead title={maintain ? "Vehicle Incident Maintenance" : "Vehicle Tracking (Incident Veh - Update)"} code={screen} />
-      <section aria-label="Incident" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <Input name="Incident No" value={no} set={setNo} width="w-28" max={8} disabled={!!d} />
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !!d} onClick={() => list()}>List</button>
-          <button type="button" className={`${button} border border-slate-300`} onClick={() => { setD(null); setNo(""); setError(""); setInfo(""); }}>Clear</button>
-        </div>
-        {d && <>
-          <Facts d={d} />
-          <div className="mt-4 flex flex-wrap items-end gap-4">
-            {maintain && opt && <label className={label}>Incd Status<select className={field} value={f.status} onChange={e => set("status")(e.target.value)}>
-              <option value="" />{opt.statuses.map(s => <option key={s.code} value={s.code}>{s.code} {s.description}</option>)}</select></label>}
-            {maintain && <Input name="Incd Type" value={f.type} set={set("type")} max={3} />}
-            <Input name="Symptom" value={f.symptom} set={set("symptom")} max={4} disabled={!details} />
-            {maintain && opt && <label className={label}>Disc Dur<select className={field} value={f.duration} onChange={e => set("duration")(e.target.value)}>
-              <option value="" />{opt.durations.map(x => <option key={x}>{x}</option>)}</select></label>}
-            <Input name="Speed" value={f.speed} set={set("speed")} max={3} disabled={!speed} />
-            <label className={label}>Direction<select className={field} value={f.direction} disabled={!speed} onChange={e => set("direction")(e.target.value)}>
-              {["", "A", "E", "N", "S", "W"].map(x => <option key={x} value={x}>{x}</option>)}</select></label>
-            <Input name="Loc" value={f.location} set={set("location")} max={4} disabled={!details} />
-            {maintain && <>
-              <Input name="Def Prty" value={f.deferredPriority} set={set("deferredPriority")} max={1} />
-              <Input name="Cum Hrs" value={f.hours} set={set("hours")} max={8} />
-              <Input name="Cum Min" value={f.minutes} set={set("minutes")} max={2} />
-            </>}
-          </div>
-          <NarrativeBox list={d.narratives} index={index} setIndex={setIndex} text={text} setText={setText} editable={details} canAdd={maintain || !!editing?.narratives}
-            onAdd={() => openNarrative(d.incident, d.narratives, index, text, d.narratives[index]?.userGroup ?? "")} />
-          <div className="mt-4"><button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !details} onClick={update}>Update</button></div>
-        </>}
-        <Messages error={error} info={info} />
-      </section>
-    </>
+    <BoundScreen code={code} widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "txtIncdno") setNo(String(v)); else if (F[w]) setF(x => ({ ...x, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (lists[w]) setF(x => ({ ...x, [lists[w][0]]: pick(lists[w][1], i) })); }}
+      onPress={w => {
+        if (w === "pbtList") return void list();
+        if (w === "pbtUpdate" || w === "pbtChange") return void update();
+        if (w === "pbtPrev" && index > 0) return setIndex(index - 1);
+        if (w === "pbtNext" && index < narrs.length - 1) return setIndex(index + 1);
+        if (w === "pbtNarr" && d) { kept[code].child = true; return openNarrative(app, d.incident, narrs, index, n?.text ?? "", n?.userGroup ?? ""); }
+        if (w === "pbtClear") return clear();
+        if (w === "pbtReturn") { kept[code] = { ...NONE }; return app.back(); }
+      }} />
   );
 }
 
-export const VehicleIncidentUpdatePage = () => <ChangePage screen="VHINC09I" maintain={false} />;
-export const VehicleIncidentMaintenancePage = () => <ChangePage screen="VHINC10I" maintain />;
+export const VehicleIncidentUpdatePage = () => <ChangePage code="VHINC09I" maintain={false} />;
+export const VehicleIncidentMaintenancePage = () => <ChangePage code="VHINC10I" maintain />;

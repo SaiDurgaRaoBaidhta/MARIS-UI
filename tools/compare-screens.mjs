@@ -1,12 +1,16 @@
 // Screen-by-screen comparison of the reference UI (../maris-2-v4.html) and the React app (dev server).
 // Each screen's canvas is shot at zoom 1 in both, in light or dark theme, and pixel-diffed.
 //   node tools/compare-screens.mjs http://localhost:5173 OUTDIR [light|dark] [key ...]
+// MARIS_USER / MARIS_PASSWORD: the group ID and password the React app signs on with (real MARIS sign-on).
+// MODE=page: compare the whole browser window (top bar, side bar, heading, screen, footer) instead of the screen alone.
 import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
 import fs from 'fs';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
-const [, , BASE, OUT, THEME = 'light', ...only] = process.argv;
-const REF = new URL('../../maris-2-v4.html', import.meta.url).href;
+const [, , BASE, OUT, THEME = 'light', ...argKeys] = process.argv;
+// KEYS_FILE: one key per line (keys may hold spaces: rc:Bearing Visit Report)
+const only = process.env.KEYS_FILE ? fs.readFileSync(process.env.KEYS_FILE, 'utf8').split('\n').map(x => x.trim()).filter(Boolean) : argKeys;
 const menus = JSON.parse(fs.readFileSync(new URL('../src/features/menu/menus.json', import.meta.url)));
 let keys = fs.readdirSync(new URL('../public/screens/', import.meta.url)).map(f => JSON.parse(fs.readFileSync(new URL('../public/screens/' + f, import.meta.url))).key);
 // the drawn yard and shop maps
@@ -41,33 +45,53 @@ async function shootRef(key) {
     if (o.call) new Function('r', o.call)(root); else document.querySelectorAll('.sd-sec')[o.si].querySelector(`.sd-it[data-i="${o.i}"]`).click();
   }, o);
   await r.waitForTimeout(1800);
+  if (process.env.MODE === 'page') { await r.mouse.move(1430, 890); await r.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.classList.remove('show'))); await r.waitForTimeout(300);
+    await r.screenshot({ path: `${OUT}/${f(key)}.ref.png`, animations: 'disabled' }); return true; }
   // a menu window is shown as a tile page (#wv-view); anything else: the window's canvas at zoom 1
   const ok = await r.evaluate(() => { const w = WM.list.at(-1); if (!w || w === Menus.root()) return false;
-    if (w.frame.classList.contains('wv-gen')) { document.getElementById('wv-view').dataset.cmp = '1'; return true; }
-    w.win.style.zoom = 1; w.cv.dataset.cmp = '1'; return true; });
+    if (w.frame.classList.contains('wv-gen')) { document.getElementById('wv-view').dataset.cmp = '1'; return 'menu'; }
+    return 'screen'; });
   if (!ok) return false;
-  await r.locator('[data-cmp]').last().screenshot({ path: `${OUT}/${f(key)}.ref.png`, animations: 'disabled' });
-  await r.evaluate(() => document.querySelectorAll('[data-cmp]').forEach(e => delete e.dataset.cmp));
+  if (ok === 'menu') { await r.locator('[data-cmp]').last().screenshot({ path: `${OUT}/${f(key)}.ref.png`, animations: 'disabled' });
+    await r.evaluate(() => document.querySelectorAll('[data-cmp]').forEach(e => delete e.dataset.cmp)); return true; }
+  await r.evaluate(() => { document.querySelectorAll('.toast').forEach(t => t.classList.remove('show')); window.scrollTo(0, 0); });
+  await r.screenshot({ path: `${OUT}/${f(key)}.ref.png`, clip: await r.evaluate(PAGE_AREA), animations: 'disabled' });
   return true;
 }
 // ---- React ----
 const n = await b.newPage({ viewport: { width: 1440, height: 900 } });
 await signIn();
 async function signIn() {
-  await n.goto(BASE); await n.selectOption('#lg-user', 'MAXADMIN'); await n.click('button[type=submit]'); await n.waitForFunction(() => window.__maris);
-  if (THEME === 'dark') await n.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await n.goto(BASE); await n.waitForSelector('#lg-user, .taskbar');
+  if (await n.locator('#lg-user').count()) { await n.fill('#lg-user', process.env.MARIS_USER || ''); await n.fill('#lg-pw', process.env.MARIS_PASSWORD || ''); await n.click('button[type=submit]'); }
+  await n.waitForFunction(() => window.__maris, null, { timeout: 90000 });
+  if (THEME === 'dark' && (await n.evaluate(() => document.documentElement.dataset.theme)) !== 'dark') await n.click('.wv-theme');
 }
 async function shootNew(key) {
   if (!(await n.evaluate(() => !!window.__maris))) await signIn();   // a dev-server reload signs the page out
   await n.evaluate(key => window.__maris.go({ kind: 'screen', key, label: key }), key);
-  await n.waitForSelector('[data-screen]', { timeout: 8000 }).catch(() => null);
-  await n.waitForTimeout(500);
-  const el = n.locator('[data-screen]'); if (!(await el.count())) return false;
-  await el.evaluate(e => { e.style.zoom = 1; });
-  await el.screenshot({ path: `${OUT}/${f(key)}.new.png`, animations: 'disabled' });
+  await n.waitForSelector('.frame[data-screen] .canvas, #wv-view .sp-cols', { timeout: 15000 }).catch(() => null);
+  await n.waitForTimeout(1200);
+  if (process.env.MODE === 'page') { await n.mouse.move(1430, 890); await n.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.classList.remove('show'))); await n.waitForTimeout(300);
+    await n.screenshot({ path: `${OUT}/${f(key)}.new.png`, animations: 'disabled' }); return true; }
+  const menu = n.locator('#wv-view .sp-cols');
+  if (await menu.count()) { await n.locator('#wv-view').last().screenshot({ path: `${OUT}/${f(key)}.new.png`, animations: 'disabled' }); return true; }
+  if (!(await n.locator('.frame[data-screen] .canvas').count())) return false;
+  // a page still asking MARIS (Waiting for MARIS…) is shot once it has its data (at most 20 s)
+  await n.waitForFunction(() => !document.querySelector('.wv-busy'), null, { timeout: 20000 }).catch(() => null);
+  await n.evaluate(() => { document.querySelectorAll('.toast').forEach(t => t.classList.remove('show')); window.scrollTo(0, 0); });
+  await n.screenshot({ path: `${OUT}/${f(key)}.new.png`, clip: await n.evaluate(PAGE_AREA), animations: 'disabled' });
   return true;
 }
 const f = k => k.replace(/[^A-Za-z0-9_-]/g, '_');
+/* the part of the page a screen covers, the same rectangle in both apps: the page's width (#desk without its side padding)
+ * from the top of the screen's window to its bottom (at most the window's height). The screen is shot at its real zoom, so
+ * the reference's own placement (window position, content centring) is compared as the user sees it. */
+function PAGE_AREA() {
+  const win = [...document.querySelectorAll('.frame:not(.nav-hidden) .win')].filter(w => w.offsetWidth).at(-1);
+  const d = document.getElementById('desk').getBoundingClientRect(), pad = 24, r = win.getBoundingClientRect();
+  return { x: Math.round(d.left + pad), y: Math.round(r.top), width: Math.round(d.width - 2 * pad), height: Math.round(Math.min(r.height, innerHeight - r.top)) };
+}
 function diff(key) {
   const A = PNG.sync.read(fs.readFileSync(`${OUT}/${f(key)}.ref.png`)), B = PNG.sync.read(fs.readFileSync(`${OUT}/${f(key)}.new.png`));
   const w = Math.max(A.width, B.width), h = Math.max(A.height, B.height);
@@ -88,6 +112,8 @@ function diff(key) {
   return { key, ratio: +(px / ink).toFixed(4), ref: [A.width, A.height], new: [B.width, B.height] };
 }
 const rows = [];
+// one warm-up page first: the first page after sign-on is otherwise shot before the app has settled
+if (keys.length) await shootNew(keys[0]).catch(() => null);
 for (const key of keys) {
   const a = await shootRef(key).catch(e => (console.log('ref fail', key, e.message.slice(0, 80)), false));
   const c = await shootNew(key).catch(e => (console.log('new fail', key, e.message.slice(0, 80)), false));

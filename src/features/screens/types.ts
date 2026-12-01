@@ -37,6 +37,8 @@ export interface Wiring {
 export interface FieldMeta { k: string; items: string[]; max: number | null; ro: boolean; cap: string }
 
 export interface ScreenDef {
+  /** a redesigned form named with this EGL screen's widget names (tools/name-redesigns.mjs) */
+  namedFrom?: string;
   key: string;        // egl:VHCF01I, mf:VHSR12I, incd:event, web:inv …
   code?: string;      // VHCF01I
   cls: string;        // form | map | webwin …

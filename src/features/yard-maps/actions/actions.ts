@@ -4,7 +4,7 @@
 import { get } from "@/shared/api/client";
 import type { Page } from "@/shared/lib/app-state";
 import type { MapCar, YardCode } from "../types";
-import { MAP_SCREENS, PSEUDO_TRACK, SHOP_MOVE_GUI, SHOP_REPORT, mapScreen, type MapMode } from "./screens";
+import { MAP_SCREENS, PSEUDO_TRACK, SHOP_MOVE_GUI, mapScreen, type MapMode } from "./screens";
 
 export type Params = Record<string, string | number>;
 /** a screen to open: its code and the old pass values */
@@ -84,6 +84,8 @@ export interface ButtonContext {
   mode: MapMode;
   open(p: Page): void;
   refresh(): void;
+  /** Print: the map goes to the browser's printer (the reference prints the map in front, it opens no other screen) */
+  print(): void;
   exit(): void;
   maint(): void;
   maintDenied?: boolean;
@@ -102,7 +104,7 @@ export function mapButtons(c: ButtonContext): MapButton[] {
   if (!c.shop && c.mode === "inquiry") return [
     b("refresh", "Refresh Map", "M", c.refresh),
     b("pseudo", "Pseudo Status Train", "P", go("VHYT09I", { yrdTrkgYrd: yd })),
-    b("print", "Print", "T", go("VHYT24I", { yrdTrkgYrd: yd })),
+    b("print", "Print", "T", c.print),
     b("exit", "Return", "R", c.exit),
   ];
   if (!c.shop) return [
@@ -110,14 +112,14 @@ export function mapButtons(c: ButtonContext): MapButton[] {
     b("pseudo", "Pseudo Stat Trn", "P", go("VHYT09I", { yrdTrkgYrd: yd })),
     b("tower", "Tower Menu", "T", go("VHMTOI")),
     b("reports", "Reports", "R", go("VHYTM3I", { yrdTrkgYrd: yd })),
-    b("print", "Print", undefined, go("VHYT24I", { yrdTrkgYrd: yd })),
+    b("print", "Print", undefined, c.print),
     b("maint", "Maint", "M", c.maint, c.maintDenied),
     b("refresh", "ReFresh", "F", c.refresh),
     b("exit", "Exit", "X", c.exit),
   ];
   if (c.mode === "inquiry") return [
     b("refresh", "ReFresh", "F", c.refresh),
-    b("print", "Print", "P", go("VHYT27I", { whichReport: SHOP_REPORT, yrdTrkgYrd: yd })),
+    b("print", "Print", "P", c.print),
     b("exit", "Return", "R", c.exit),
   ];
   const p = c.pick ?? null;
@@ -131,7 +133,7 @@ export function mapButtons(c: ButtonContext): MapButton[] {
     b("yard", "Yard Map", "Y", go(s.yard.inquiry)),                                 // the shop update maps open the yard's inquiry map
     b("shop-menu", "Shop Menu", "S", go("VHMVSI")),
     b("reports", "Reports", "R", go("VHYTM3I", { yrdTrkgYrd: yd })),
-    b("print", "Print", "P", go("VHYT27I", { whichReport: SHOP_REPORT, yrdTrkgYrd: yd })),
+    b("print", "Print", "P", c.print),
     b("exit", "Exit", "X", c.exit),
   ];
 }

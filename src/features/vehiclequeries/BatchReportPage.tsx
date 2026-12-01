@@ -1,77 +1,92 @@
 /*
  * The vehicle queries' batch print reports (old VHCP01I, VHDP01I, VHFO01I, VHMC01I, VHMR01-03I, VHNG01I, VHOT01I,
- * VHPS01I, VHRC03I, VHPT01I, VHYTOTI): dates, a yard, minutes and a printer, then one button per report the screen
- * prints. Titles, button texts, start values and messages all come from the middleware (the old screens' own).
+ * VHPS01I, VHRC03I, VHPT01I, VHYTOTI), drawn as the old screens (BoundScreen): dates, a yard, minutes and the printer
+ * table; Hard Copy (one button per report the screen prints) is on once a printer is picked, as the old
+ * <screen>IS-HARD-COPY turned it on, and off again after the job is submitted. Clear runs the opening again (<screen>OS-INIT).
  */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { printReport, reportOptions, type PrintRequest, type ReportOptions } from "./api";
+import { printerRows, SUBMITTED, text } from "./bound";
+import { toIso, toMdy } from "./dates";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** each old screen's widgets: dates, yard drop-down, minutes, printer table, print buttons (-> report), Clear, Return */
+interface Layout { layout: string; from?: string; to?: string; yard?: string; minutes?: string; printers: string; print: Record<string, string>; clear: string; ret: string }
+const STD = (p: Partial<Layout>, report: string): Layout => ({ layout: "", printers: "VAGen_Container_Details1", print: { Push_Button1: report }, clear: "Push_Button2", ret: "Push_Button3", ...p });
+export const LAYOUTS: Record<string, Layout> = {
+  VHCP01I: STD({ layout: "VHCP01I", from: "Text2", to: "Text3", yard: "Drop-down_List1" }, "cars-pulled"),
+  VHDP01I: STD({ layout: "VHDP01I", from: "Text1", to: "Text2", printers: "Container_Details1" }, "trains-cleared-elsewhere"),
+  VHFO01I: { layout: "VHFO01I", from: "txtFromdate", to: "txtTodate", printers: "cntPrinter", print: { pbtHardcopy: "fixed-consist-orientation" }, clear: "pbtClear", ret: "pbtMainmenu" },
+  VHMC01I: { layout: "VHMC01I", from: "Text4", to: "Text3", yard: "Drop-down_List1", minutes: "Text2", printers: "VAGen_Container_Details1",
+    print: { Push_Button11: "clear-train-moves", Push_Button111: "make-train-moves" }, clear: "Push_Button21", ret: "Push_Button31" },
+  VHMR01I: STD({ layout: "VHMR01I", from: "Text2", to: "Text3", yard: "Drop-down_List1" }, "reason-used-by-shop"),
+  VHMR02I: STD({ layout: "VHMR02I", from: "Text2", to: "Text3", yard: "Drop-down_List1" }, "shop-status-reason-50"),
+  VHMR03I: STD({ layout: "VHMR03I", from: "Text1", to: "Text2", yard: "Drop-down_List1" }, "shop-status-reason-099"),
+  VHNG01I: STD({ layout: "VHNG01I", from: "Text2", to: "Text3", yard: "Drop-down_List1", minutes: "Text4" }, "no-go-cars-moved"),
+  VHOT01I: STD({ layout: "VHOT01I", from: "Text1", to: "Text2", printers: "Container_Details1" }, "combined-trains"),
+  VHPS01I: STD({ layout: "VHPS01I", from: "Text1", to: "Text2", yard: "Drop-down_List1" }, "pseudo-train-consists"),
+  VHRC03I: STD({ layout: "VHRC03I", from: "Text2", to: "Text3" }, "revenue-car-run-time"),
+  VHPT01I: STD({ layout: "Vhpt01i", from: "Text1", to: "Text2", yard: "Drop-down_List1" }, "yard-pseudo-trains"),
+  VHYTOTI: STD({ layout: "VHYTOTI", yard: "Drop-down_List1" }, "out-of-town-no-go"),
+};
 
-const start = (o: ReportOptions): PrintRequest =>
-  ({ fromDate: o.fromDate, toDate: o.toDate, yard: o.yards[0]?.code ?? "", minutes: o.minutes, printer: "" });   // the old screens select the first yard
+/** the old screens select the first yard when they open (openedWidget -> Drop-down_List1.selectionIndex 1) */
+const start = (o: ReportOptions): PrintRequest => ({ fromDate: toMdy(o.fromDate), toDate: toMdy(o.toDate), yard: o.yards[0]?.code ?? "", minutes: o.minutes, printer: "" });
 
-export function BatchReportPage({ reports, code }: { reports: string[]; code: string }) {
+export function BatchReportPage({ code }: { code: string; reports?: string[] }) {
   const app = useApp();
+  const l = LAYOUTS[code];
+  const reports = useMemo(() => Object.values(l.print), [l]);
   const [options, setOptions] = useState<ReportOptions[] | null>(null);
   const [form, setForm] = useState<PrintRequest | null>(null);
-  const [error, setError] = useState("");
+  const [printer, setPrinter] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    Promise.all(reports.map(reportOptions))
-      .then(o => { setOptions(o); setForm(start(o[0])); })
-      .catch(e => setError(message(e)));
-  }, [reports]);
+  const init = () => Promise.all(reports.map(reportOptions))
+    .then(o => { setOptions(o); setForm(start(o[0])); setPrinter(0); })
+    .catch(e => app.toast(text(e), "err"));
+  useEffect(() => { void init(); }, [code]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!options || !form) return <><PageHead title="Report" code={code} />
-    {error ? <p role="alert" className="m-2 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p> : <p role="status" className="p-8 text-slate-500">Loading…</p>}</>;
+  const o = options?.[0];
+  const yards = o?.yards ?? [];
+  const printers = o?.printers ?? [];
+  const f = form ?? { fromDate: "", toDate: "", yard: "", minutes: null, printer: "" };
+  const widgets = useMemo<Record<string, BoundWidget>>(() => {
+    const w: Record<string, BoundWidget> = { [l.printers]: { rows: printerRows(printers), selected: [printer] } };
+    if (l.from) w[l.from] = { value: f.fromDate };
+    if (l.to) w[l.to] = { value: f.toDate };
+    if (l.minutes) w[l.minutes] = { value: f.minutes == null ? "" : String(f.minutes) };
+    if (l.yard) w[l.yard] = { items: yards.map(y => y.label), selected: [Math.max(0, yards.findIndex(y => y.code === f.yard) + 1)] };
+    for (const b of Object.keys(l.print)) w[b] = { enabled: printer > 0 && !busy };
+    return w;
+  }, [l, printers, printer, f.fromDate, f.toDate, f.minutes, f.yard, yards, busy]);
 
-  const o = options[0];
-  const set = (k: keyof PrintRequest) => (v: string) => setForm(f => ({ ...f!, [k]: k === "minutes" ? (v === "" ? null : Number(v)) : v }));
   const print = async (report: string) => {
-    setBusy(true); setError("");
-    try { app.toast((await printReport(report, form)).message, "ok"); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+    const p = printers[printer - 1]; if (!p || !form) return;
+    setBusy(true);
+    try {
+      const r = await printReport(report, { ...form, fromDate: toIso(form.fromDate), toDate: toIso(form.toDate), printer: p.vtam });
+      setPrinter(0);   // VHxxxxIS-SUBMIT-X: Hard Copy off, the printer deselected
+      await app.info(r.message || SUBMITTED, "Information Message");
+    } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
   return (
-    <>
-      <PageHead title={o.title} code={code} />
-      <section aria-label="Criteria" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-4">
-          {o.dates && <>
-            <label className={label}>From date<input className={field} type="date" value={form.fromDate} onChange={e => set("fromDate")(e.target.value)} /></label>
-            <label className={label}>To date<input className={field} type="date" value={form.toDate} onChange={e => set("toDate")(e.target.value)} /></label>
-          </>}
-          {o.yards.length > 0 && (
-            <label className={label}>Yard
-              <select className={field} value={form.yard} onChange={e => set("yard")(e.target.value)}>
-                {!o.yardRequired && <option value="">Any</option>}
-                {o.yards.map(y => <option key={y.code + y.label} value={y.code}>{y.label}</option>)}
-              </select>
-            </label>)}
-          {o.minutes !== null && (
-            <label className={label}>Minutes greater than
-              <input className={`${field} w-28`} type="number" min={0} step="0.01" value={form.minutes ?? ""} onChange={e => set("minutes")(e.target.value)} />
-            </label>)}
-          <label className={label}>Printer
-            <select className={field} value={form.printer} onChange={e => set("printer")(e.target.value)}>
-              <option value="">Choose a printer</option>
-              {o.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-3">
-          {options.map(r => (
-            <button key={r.report} type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !form.printer} onClick={() => print(r.report)}>{r.button}</button>))}
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={() => { setForm(start(o)); setError(""); }}>Clear</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-      </section>
-    </>
+    <BoundScreen code={l.layout} widgets={widgets} busy={busy}
+      onChange={(w, v) => {
+        const s = String(v);
+        if (w === l.from) setForm(x => x && { ...x, fromDate: s });
+        if (w === l.to) setForm(x => x && { ...x, toDate: s });
+        if (w === l.minutes) setForm(x => x && { ...x, minutes: s.trim() === "" ? null : Number(s) });
+      }}
+      onSelect={(w, i) => {
+        if (w === l.printers) setPrinter(i);
+        if (w === l.yard) setForm(x => x && { ...x, yard: yards[i - 1]?.code ?? "" });
+      }}
+      onPress={w => {
+        if (l.print[w]) return void print(l.print[w]);
+        if (w === l.clear) return void init();
+        if (w === l.ret) return app.back();
+      }} />
   );
 }

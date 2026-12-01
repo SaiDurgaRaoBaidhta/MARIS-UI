@@ -1,17 +1,19 @@
 // Runs the original maris-2-v4.html in Chrome and dumps menus + every screen's final (post-layout) DOM as JSON.
 import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
 import fs from 'fs';
 const OUT = process.argv[2];
-const PAGE = new URL('../../maris-2-v4.html', import.meta.url).href;
+const PAGE = REF;
 const b = await chromium.launch({ channel: 'chrome' });
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 p.on('pageerror', e => console.log('ERR', e.message.slice(0, 200)));
 p.on('dialog', d => d.dismiss());
 async function signOn(user) {
   await p.goto(PAGE); await p.waitForSelector('.lg-go');
-  await p.selectOption('.lg-user', user); await p.click('.lg-go');
+  await p.selectOption('.lg-user', user); await p.evaluate(() => document.querySelector('.lg-go').click());
   await p.waitForFunction(() => document.querySelectorAll('.sd-sec').length > 0, null, { timeout: 30000 });
-  await p.waitForTimeout(800);
+  // the side bar fills in as the menus are read: wait until its sections stop changing
+  let n = -1; for (let i = 0; i < 30; i++) { await p.waitForTimeout(500); const m = await p.evaluate(() => document.querySelectorAll('.sd-sec').length); if (m === n) break; n = m; }
 }
 const HELPERS = () => {
   window.__cur = () => WM.list.filter(x => !x.frame.classList.contains('nav-hidden') && !x.win.classList.contains('minimized')).sort((a, b) => +b.frame.style.zIndex - +a.frame.style.zIndex)[0];

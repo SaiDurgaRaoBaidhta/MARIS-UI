@@ -11,7 +11,7 @@ export interface LiveWidget {
   rows?: string[][];         // tables (container details): one string per column
   columns?: string[];
   selected?: number[];       // 1-based
-  enabled?: false;
+  enabled?: boolean;         // false: off; true: on even where the layout has it read-only (a page unlocks it)
   visible?: false;
   fg?: string; bg?: string; color?: string;
   focus?: true;

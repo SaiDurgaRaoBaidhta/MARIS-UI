@@ -1,64 +1,55 @@
-/* Car hours report (old VHCHR1I): a car's total revenue hours between two dates, List or Hard Copy. */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* Car hours report (old VHCHR1I) drawn as the old screen: List runs VHCHR1IS-LIST (VHINC6A, VHCHR1A) through /car-hours
+ * and shows the actual dates and total hours; Hard Copy (VHCHR01) is on once a printer is picked (VHCHR01IS-HARD-CPY). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { carHours, printCarHours, printers, type CarHours, type Printer } from "./api";
+import { printerRows, text } from "./bound";
+import { toIso, toMdy } from "./dates";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type Crit = { car: string; from: string; to: string };
+const EMPTY: Crit = { car: "", from: "", to: "" };
 
 export function CarHoursPage() {
   const app = useApp();
-  const [car, setCar] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [printer, setPrinter] = useState("");
+  const [c, setC] = useState<Crit>(EMPTY);
+  const [r, setR] = useState<CarHours | null>(null);
   const [printerList, setPrinterList] = useState<Printer[]>([]);
-  const [result, setResult] = useState<CarHours | null>(null);
-  const [error, setError] = useState("");
+  const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { printers().then(setPrinterList).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { printers().then(setPrinterList).catch(() => setPrinterList([])); }, []);
-
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true); setError("");
-    try { await f(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  const list = () => run(async () => { setResult(null); const h = await carHours(car.trim(), from, to); setResult(h); if (h.fromDate !== from) setFrom(h.fromDate); });
-  const print = () => run(async () => app.toast((await printCarHours(car.trim(), from, to, printer)).message, "ok"));
-  const clear = () => { setCar(""); setFrom(""); setTo(""); setPrinter(""); setResult(null); setError(""); };
-
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const list = () => run(async () => {
+    setR(null);
+    const h = await carHours(c.car.trim(), toIso(c.from), toIso(c.to));
+    setR(h); setC(x => ({ ...x, from: toMdy(h.fromDate) || x.from, to: toMdy(h.toDate) || x.to }));
+    if (h.message) app.toast(h.message);
+  });
+  const print = () => run(async () => {
+    const p = printerList[sel - 1]; if (!p) return;
+    const m = await printCarHours(c.car.trim(), toIso(c.from), toIso(c.to), p.vtam);
+    setSel(0);
+    await app.info(m.message || "Your job has been submitted. Please go to your printer to pick up your report.", "Information Message");
+  });
+  const shown = r && !r.message ? r : null;
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    txtCarno: { value: c.car }, txtFromdate: { value: c.from }, txtTodate: { value: c.to },
+    txtFromdate1: { value: toMdy(shown?.actualFrom) }, txtTodate1: { value: toMdy(shown?.actualTo) },
+    txtHours: { value: shown ? String(shown.hours) : "" }, txtMin: { value: shown ? String(shown.minutes).padStart(2, "0") : "" },
+    cntPrinter: { rows: printerRows(printerList), selected: [sel] },
+    pbtHardcopy: { enabled: sel > 0 && !busy },
+  }), [c, shown, printerList, sel, busy]);
+  const F: Record<string, keyof Crit> = { txtCarno: "car", txtFromdate: "from", txtTodate: "to" };
   return (
-    <>
-      <PageHead title="Car Hours Report" code="VHCHR1I" />
-      <section aria-label="Criteria" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Car No<input className={`${field} w-24`} value={car} maxLength={4} inputMode="numeric" onChange={e => setCar(e.target.value)} /></label>
-          <label className={label}>Requested date from<input className={field} type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
-          <label className={label}>Requested date to<input className={field} type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={list}>List</button>
-          <label className={label}>Printer
-            <select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-              <option value="">Choose a printer for Hard Copy</option>
-              {printerList.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}
-            </select>
-          </label>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !printer} onClick={print}>Hard Copy</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={clear}>Clear</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-        {result?.message && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{result.message}</p>}
-      </section>
-      {result && !result.message && (
-        <section aria-label="Car hours" className="mx-2 mb-6 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 text-sm">
-            <dt className="font-semibold">Actual from date</dt><dd>{result.actualFrom}</dd>
-            <dt className="font-semibold">Actual to date</dt><dd>{result.actualTo}</dd>
-            <dt className="font-semibold">Total hours</dt><dd>{result.hours}:{String(result.minutes).padStart(2, "0")}</dd>
-          </dl>
-        </section>)}
-    </>
+    <BoundScreen code="VHCHR1I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setC(x => ({ ...x, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (w === "cntPrinter") setSel(i); }}
+      onPress={w => {
+        if (w === "pbtDisplay") return void list();
+        if (w === "pbtHardcopy") return void print();
+        if (w === "pbtClear") { setC(EMPTY); setR(null); setSel(0); return; }
+        if (w === "pbtMainmenu") return app.back();
+      }} />
   );
 }

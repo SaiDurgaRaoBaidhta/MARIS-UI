@@ -5,7 +5,6 @@ import { CLEAN_PAGES } from "@/features/screens/cleanPages";
 import { resolve } from "@/app/router";
 import { AppProvider } from "@/shared/lib/app-state";
 import { fakeMiddleware } from "@/test/fetch";
-import { SystemWidePage } from "./SystemWidePage";
 import { YardMapPage } from "./YardMapPage";
 
 const car = (track: string, position: number, label: string, extra: object = {}) => ({
@@ -74,18 +73,6 @@ describe("yard map page (old VHIC01 / VHIC02 and the other yard maps)", () => {
     await screen.findByRole("group", { name: "Track S-1" });
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(mw.calls("/api/v1/yard-reports/maps/berryessa")).toHaveLength(2));
-  });
-});
-
-describe("system-wide map page (old VHSW01I)", () => {
-  it("marks the places that have cars and lists them", async () => {
-    fakeMiddleware({ "GET /api/v1/yard-reports/system-wide": () => ({ body: { yard: "SW", locations: [
-      { location: "MACART", cars: [] }, { location: "BAYFAIR", cars: ["4001", "4002"] }] } }) });
-    render(<AppProvider><SystemWidePage /></AppProvider>);
-    const bayfair = await screen.findByRole("group", { name: "BAYFAIR" });
-    expect(within(bayfair).getByText("4001")).toBeInTheDocument();
-    expect(within(bayfair).getByText(/2 cars/)).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "MACART" })).getByText(/No cars/)).toBeInTheDocument();
   });
 });
 

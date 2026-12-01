@@ -1,26 +1,36 @@
-/* Make / break overrides (old VHYT34I): for the yard (passed in as yrdTrkgYrd) and a revenue date, cancel or re-activate
- * the AM / PM makes and breaks between two times (Make/Break Overrides), or override one train's arrival (Single Train
- * Override). The time lists, trains, statuses and messages are the old screen's, from the middleware. */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* Make / break overrides (old VHYT34I), drawn as the old screen (BoundScreen) with its widgets bound by their EGL names, as
+ * VHYT34IConnections bound them. Opened with the yard (VHYT34I-PASSVALUE.YRD-TRK-YRD, yrdTrkgYrd). Opening runs VHYT34I-INITIAL,
+ * -REV-DATE (VHYT34A/B/C), -TIMES (VHYT34D), -SCHED-ADJ (VHYT34E), -TRAIN-DROP (VHYT34H) and -LISTSINGLE (VHYT34N), one call;
+ * leaving the revenue date re-opens it for that date (VHYT34I-DATE-CHGED / -AFTER-DATE). Make/Break Overrides runs
+ * VHYT34I-OVERRIDES (VHYT34F) with the chosen times and ticks; a train lists its arrivals (VHYT34I-TRAIN-SEL: VHYT34J) and an
+ * arrival what it is scheduled for (VHYT34I-SCHED-FOR: VHYT34K/L/M). Single Train Override (VHYT34G) is hidden as the old
+ * window hid it on opening. Clear re-opens the window (VHYT34I-CLEAR). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp } from "@/shared/lib/app-state";
+import { at, pick, text, useCheckNames, useLink } from "./bound";
 import { openOverrides, saveOverrides, saveSingle, trainTimes, type OverridesState } from "./overridesApi";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg border border-slate-300 px-4 font-semibold disabled:opacity-50 dark:border-line-dark";
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const param = (name: string) => new URLSearchParams(window.location.search).get(name) ?? "";
+/** the time drop-downs: EGL name -> request name (VHYT34IW.<x>-FROM/TO-TIME) */
+const TIMES: Record<string, string> = { "Drop-down_List31": "amMakeFrom", "Drop-down_List41": "amMakeTo", "Drop-down_List3": "amBreakFrom",
+  "Drop-down_List6": "amBreakTo", "Drop-down_List4": "pmMakeFrom", "Drop-down_List7": "pmMakeTo", "Drop-down_List5": "pmBreakFrom", "Drop-down_List8": "pmBreakTo" };
+/** the cancel / re-activate toggles: EGL name -> request name */
+const BOXES: Record<string, string> = { Toggle_Button1211: "allCancel", Toggle_Button11711: "allReactivate", Toggle_Button12: "amMakeCancel",
+  Toggle_Button117: "amMakeReactivate", Toggle_Button111: "amBreakCancel", Toggle_Button112: "amBreakReactivate", Toggle_Button113: "pmMakeCancel",
+  Toggle_Button114: "pmMakeReactivate", Toggle_Button115: "pmBreakCancel", Toggle_Button116: "pmBreakReactivate" };
+/** the single train toggles */
+const SINGLE = { Toggle_Button12111: "breakCancel", Toggle_Button12112: "makeCancel", Toggle_Button121111: "breakScheduled", Toggle_Button121112: "makeScheduled" } as const;
+/** the status fields: EGL name -> VHYT34IW field */
+const STATS: Record<string, string> = { Text3: "ALL-STAT", Text311: "AM-MAKE-STAT", Text3211: "AM-BREAK-STAT", Text3311: "PM-MAKE-STAT", Text3411: "PM-BREAK-STAT" };
 
-/** the four groups of the old window: their time lists (request names) and status field */
-const GROUPS = [
-  { name: "AM Makes", key: "amMake", status: "AM-MAKE-STAT" }, { name: "AM Breaks", key: "amBreak", status: "AM-BREAK-STAT" },
-  { name: "PM Makes", key: "pmMake", status: "PM-MAKE-STAT" }, { name: "PM Breaks", key: "pmBreak", status: "PM-BREAK-STAT" },
-] as const;
+type Single = Record<(typeof SINGLE)[keyof typeof SINGLE], boolean>;
+const NO_SINGLE: Single = { breakCancel: false, makeCancel: false, breakScheduled: false, makeScheduled: false };
 
 export function OverridesPage() {
-  const yard = param("yrdTrkgYrd");
-  const [state, setState] = useState<OverridesState | null>(null);
+  const app = useApp();
+  const yard = (useLink().yrdTrkgYrd ?? "").trim().toUpperCase();
+  const checks = useCheckNames("VHYT34I");
+  const [s, setS] = useState<OverridesState | null>(null);
   const [date, setDate] = useState("");
   const [times, setTimes] = useState<Record<string, string>>({});
   const [boxes, setBoxes] = useState<Record<string, boolean>>({});
@@ -28,69 +38,60 @@ export function OverridesPage() {
   const [arrivals, setArrivals] = useState<string[]>([]);
   const [arrival, setArrival] = useState("");
   const [scheduledFor, setScheduledFor] = useState("");
-  const [single, setSingle] = useState({ breakCancel: false, makeCancel: false, breakScheduled: false, makeScheduled: false });
-  const [error, setError] = useState("");
+  const [single, setSingle] = useState<Single>(NO_SINGLE);
+  const [round, setRound] = useState(0);                          // a new round draws the toggles unticked again
+  const [busy, setBusy] = useState(false);
 
-  const show = (s: OverridesState) => { setState(s); setDate(s.revenueDate); setTimes({}); setBoxes({}); };
-  const run = async (f: () => Promise<void>) => { setError(""); try { await f(); } catch (e) { setError(message(e)); } };
+  const show = (x: OverridesState) => {
+    setS(x); setDate(x.revenueDate); setTimes({}); setBoxes({}); setTrain(""); setArrivals([]); setArrival(""); setScheduledFor(""); setSingle(NO_SINGLE);
+    setRound(r => r + 1);
+    if (x.message.trim()) app.toast(x.message);
+  };
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   useEffect(() => { void run(async () => show(await openOverrides(yard))); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const box = (key: string, text: string) => (
-    <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={!!boxes[key]} onChange={e => setBoxes({ ...boxes, [key]: e.target.checked })} />{text}</label>);
-  const pick = (key: string) => (
-    <select aria-label={key} className={field} value={times[key] ?? ""} onChange={e => setTimes({ ...times, [key]: e.target.value })}>
-      <option value="" />{state?.times[key]?.map(t => <option key={t} value={t}>{t}</option>)}
-    </select>);
+  const trains = s?.trains ?? [];
+  const widgets = useMemo<Record<string, BoundWidget>>(() => {
+    const w: Record<string, BoundWidget> = {
+      Text4: { value: s?.yard || yard }, Text5: { value: date }, Text2: { value: scheduledFor },
+      ...Object.fromEntries(Object.entries(STATS).map(([k, f]) => [k, { value: s?.statuses[f] ?? "" }])),
+      ...Object.fromEntries(Object.entries(TIMES).map(([k, t]) => { const items = s?.times[t] ?? []; return [k, { items, selected: [at(items, times[t] ?? "")] }]; })),
+      "Drop-down_List211": { items: trains, selected: [at(trains, train)] },
+      "Drop-down_List111": { items: arrivals, selected: [at(arrivals, arrival)] },
+      VAGen_Container_Details_DATA_ROW: { rows: (s?.singleTrains ?? []).map(x => [x.train, x.arrival, x.breakScheduled, x.breakCancelled, x.makeScheduled, x.makeCancelled]), selected: [0] },
+      Push_Button1: { enabled: !busy && Object.values(boxes).some(Boolean) },   // a toggle ticked -> Push_Button1.enable
+      Push_Button3: { visible: false },                                        // aboutToOpenWidget -> Push_Button3.hide
+    };
+    return w;
+  }, [s, yard, date, scheduledFor, times, trains, train, arrivals, arrival, boxes, busy]);
 
+  const chooseTrain = (t: string) => {
+    setTrain(t); setArrival(""); setScheduledFor(""); setArrivals([]);
+    if (t) void run(async () => setArrivals((await trainTimes(yard, date, t)).arrivals));
+  };
+  const chooseArrival = (a: string) => {
+    setArrival(a); setScheduledFor("");
+    if (a) void run(async () => setScheduledFor((await trainTimes(yard, date, train, a)).scheduledFor));
+  };
   return (
-    <>
-      <PageHead title="Make / Break Overrides" code="VHYT34I" />
-      <section aria-label="Overrides" className={panel}>
-        <div className="mb-3 flex flex-wrap items-end gap-3">
-          <p className="text-sm">Yard <b>{state?.yard || yard}</b></p>
-          <label className={label}>Revenue Date<input className={field} value={date} onChange={e => setDate(e.target.value)} /></label>
-          <button type="button" className={button} onClick={() => void run(async () => show(await openOverrides(yard, date)))}>Retrieve</button>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {GROUPS.map(g => (
-            <fieldset key={g.key} className="rounded-lg border border-slate-200 p-3 dark:border-line-dark">
-              <legend className="px-1 text-sm font-semibold">{g.name} <span className="font-normal text-slate-500">{state?.statuses[g.status]}</span></legend>
-              <div className="flex flex-wrap items-center gap-2">{pick(g.key + "From")}{pick(g.key + "To")}{box(g.key + "Cancel", "Cancel")}{box(g.key + "Reactivate", "Re-Activate")}</div>
-            </fieldset>))}
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          {box("allCancel", "Cancel all")}{box("allReactivate", "Re-activate all")}
-          <button type="button" className={button} disabled={!Object.values(boxes).some(Boolean)}
-                  onClick={() => void run(async () => show(await saveOverrides(yard, date, times, boxes)))}>Make/Break Overrides</button>
-        </div>
-      </section>
-      <section aria-label="Single train" className={panel}>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className={label}>Train
-            <select className={field} value={train} onChange={e => { const t = e.target.value; setTrain(t); setArrival(""); setScheduledFor("");
-              if (t) void run(async () => setArrivals((await trainTimes(yard, date, t)).arrivals)); }}>
-              <option value="" />{state?.trains.map(t => <option key={t} value={t}>{t}</option>)}
-            </select></label>
-          <label className={label}>Arrival Time
-            <select className={field} value={arrival} onChange={e => { const a = e.target.value; setArrival(a);
-              if (a) void run(async () => setScheduledFor((await trainTimes(yard, date, train, a)).scheduledFor)); }}>
-              <option value="" />{arrivals.map(a => <option key={a} value={a}>{a}</option>)}
-            </select></label>
-          <p className="text-sm">Scheduled For <b>{scheduledFor}</b></p>
-          {(["breakCancel", "makeCancel", "breakScheduled", "makeScheduled"] as const).map(k => (
-            <label key={k} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={single[k]} onChange={e => setSingle({ ...single, [k]: e.target.checked })} />
-              {{ breakCancel: "Cancel break", makeCancel: "Cancel make", breakScheduled: "Schedule break", makeScheduled: "Schedule make" }[k]}</label>))}
-          <button type="button" className={button} disabled={!arrival}
-                  onClick={() => void run(async () => show(await saveSingle(yard, date, { train, arrival, ...single })))}>Single Train Override</button>
-        </div>
-        <table className="mt-3 w-full text-left text-sm">
-          <thead><tr>{["Train", "Arrival", "Break sched", "Break cancel", "Make sched", "Make cancel"].map(h => <th key={h}>{h}</th>)}</tr></thead>
-          <tbody>{state?.singleTrains.map((s, i) => (
-            <tr key={i}><td>{s.train}</td><td>{s.arrival}</td><td>{s.breakScheduled}</td><td>{s.breakCancelled}</td><td>{s.makeScheduled}</td><td>{s.makeCancelled}</td></tr>))}
-          </tbody>
-        </table>
-      </section>
-      {state?.message && <p role="status" className="mx-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-[#0a1624]">{state.message}</p>}
-      {error && <p role="alert" className="mx-2 mt-2 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p>}
-    </>);
+    <BoundScreen key={round} code="VHYT34I" widgets={widgets} busy={busy}
+      onChange={(w, v) => {
+        if (w === "Text5") return setDate(String(v));
+        const name = checks[w] ?? w;
+        if (BOXES[name]) setBoxes(b => ({ ...b, [BOXES[name]]: !!v }));
+        if (name in SINGLE) setSingle(x => ({ ...x, [SINGLE[name as keyof typeof SINGLE]]: !!v }));
+      }}
+      onCommit={w => { if (w === "Text5" && s && date.trim() !== s.revenueDate.trim()) void run(async () => show(await openOverrides(yard, date))); }}
+      onSelect={(w, i) => {
+        if (TIMES[w]) return setTimes(t => ({ ...t, [TIMES[w]]: pick(s?.times[TIMES[w]] ?? [], i) }));
+        if (w === "Drop-down_List211") return chooseTrain(pick(trains, i));
+        if (w === "Drop-down_List111") return chooseArrival(pick(arrivals, i));
+      }}
+      onPress={w => {
+        if (w === "Push_Button1") return void run(async () => show(await saveOverrides(yard, date, times, boxes)));
+        if (w === "Push_Button3" && arrival) return void run(async () => show(await saveSingle(yard, date, { train, arrival, ...single })));
+        if (w === "Push_Button4") return void run(async () => show(await openOverrides(yard, date)));
+        if (w === "Push_Button2") return app.back();
+      }} />
+  );
 }

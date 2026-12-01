@@ -1,63 +1,69 @@
-/* Vehicle tracking change incident "never go" (old VHCI03I): change a car to a never-go status; "Maint. Actions" opens VHVM11I on it. */
+/* Vehicle tracking change incident "never go" (old VHCI03I), drawn as the old screen (BoundScreen, widgets bound by their
+ * EGL names as VHCI03IConnections bound them): change a car to a never-go status (pbtUpdate, VHCI03IS-VALIDATE2);
+ * "Maint. Actions" opens VHVM11I on the incident created (VHCI03IS-OPN-VM). */
 import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { neverGo, neverGoOptions, type Maintenance, type NeverGoOptions } from "./trackingChangeApi";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 
+function useKeyQuery(): URLSearchParams {
+  const app = useApp();
+  const top = app.stack[app.stack.length - 1];
+  const key = top && top.kind === "screen" ? top.key : "";
+  return new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : "");
+}
+
+/** VHCI03I – Vehicle Tracking Change Incident Never GO */
 export function NeverGoPage() {
   const app = useApp();
+  const params = usePageParams<{ carNo: string }>();
+  const q = useKeyQuery();
   const [o, setO] = useState<NeverGoOptions | null>(null);
-  const [v, setV] = useState({ car: "", status: "", date: "", time: "", narrative: "" });
+  const [v, setV] = useState({ car: params.carNo ?? q.get("carNo") ?? "", status: "", date: "", time: "", narrative: "" });
   const [current, setCurrent] = useState("");
-  const [msg, setMsg] = useState("");
   const [pass, setPass] = useState<Maintenance | null>(null);
   const [busy, setBusy] = useState(false);
-  const reset = (x: NeverGoOptions) => setV({ car: "", status: "", date: x.date, time: x.time, narrative: "" });
-  useEffect(() => { neverGoOptions().then(x => { setO(x); reset(x); }).catch(e => setMsg(text(e))); }, []);
-  const set = (k: keyof typeof v, x: string) => setV(s => ({ ...s, [k]: x }));
+  const reset = (x: NeverGoOptions, car = "") => setV({ car, status: "", date: x.date, time: x.time, narrative: "" });
+  // opening (VHCI03IS-INIT): the backend's date and time and the statuses (VHCI03E)
+  useEffect(() => { neverGoOptions().then(x => { setO(x); setV(s => ({ ...s, date: x.date, time: x.time })); }).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const change = async () => {
     setBusy(true);
     try {
       const r = await neverGo(v);
-      setMsg(r.message);
       setCurrent(r.status ? `${r.status} ${r.statusDescription}` : "");
       setPass(r.maintenance);
+      await app.info(r.message, "Information Message");   // msgRecordsMoved
       if (o) reset(o);
-    } catch (e) { setMsg(text(e)); } finally { setBusy(false); }
+    } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
-  const maint = () => {
-    if (!pass) return;
-    const q = new URLSearchParams({ carNo: pass.car, incdNo: pass.incident, eventStat: pass.status, eventType: pass.eventType, dateInitialized: pass.dateInitialized, passFromGui: pass.from });
-    app.open({ kind: "screen", key: `egl:VHVM11I?${q}`, label: "Vehicle Parts Status / Mod Tracking" });
+  const open = (code: string, label: string, p: Record<string, string>) =>
+    app.open({ kind: "screen", key: `egl:${code}${Object.keys(p).length ? `?${new URLSearchParams(p)}` : ""}`, label, params: p });
+  const statuses = o?.statuses ?? [];
+  const widgets: Record<string, BoundWidget> = {
+    txtCarNo: { value: v.car }, txtCurrentStatus: { value: current },
+    cmbCarStatus: { items: statuses, selected: [at(statuses, v.status)] },
+    txtStatChgDate: { value: v.date }, txtStatChgTime: { value: v.time }, mleNarrative: { value: v.narrative },
+    pbtUpdate: { enabled: !busy },
+    pbtUpdate1: { enabled: !!o?.canChangeLocation }, pbtUpdate2: { enabled: !!o?.canChangeLocation },
+    pbtUpdate3: { enabled: !!pass },
   };
-  const open = (key: string, title: string) => app.open({ kind: "screen", key: `egl:${key}${v.car ? `?carNo=${encodeURIComponent(v.car)}` : ""}`, label: title });
+  const F: Record<string, keyof typeof v> = { txtCarNo: "car", txtStatChgDate: "date", txtStatChgTime: "time", mleNarrative: "narrative" };
   return (
-    <>
-      <PageHead title="Vehicle Tracking Change Incident Never GO" code="VHCI03I" />
-      <section aria-label="Change" className={panel}>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <label className={label}>Car No<input className={field} value={v.car} maxLength={4} onChange={e => set("car", e.target.value)} /></label>
-          <label className={label}>Car Status<select className={field} value={v.status} onChange={e => set("status", e.target.value)}><option value="" />{o?.statuses.map(s => <option key={s}>{s}</option>)}</select></label>
-          <div className={label}>Current Status<span className="h-9 py-2 font-normal">{current}</span></div>
-          <label className={label}>Status Chg Date<input className={field} value={v.date} onChange={e => set("date", e.target.value)} /></label>
-          <label className={label}>Status Chg Time<input className={field} value={v.time} maxLength={4} onChange={e => set("time", e.target.value)} /></label>
-          <label className={`${label} col-span-2 sm:col-span-4`}>Narrative<textarea className={`${field} h-24`} value={v.narrative} onChange={e => set("narrative", e.target.value)} /></label>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={change}>Change</button>
-          <button className={`${button} border border-slate-300`} onClick={() => { if (o) reset(o); setMsg(""); setCurrent(""); }}>Clear</button>
-          <button className={`${button} border border-slate-300`} disabled={!o?.canChangeLocation} onClick={() => open("VHYT10I", "Change Location")}>Change Location</button>
-          <button className={`${button} border border-slate-300`} disabled={!o?.canChangeLocation} onClick={() => open("VHYT03I", "CI - Service")}>CI - Service</button>
-          <button className={`${button} border border-slate-300`} disabled={!pass} onClick={maint}>Maint. Actions</button>
-        </div>
-        {msg && <p role="status" className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-slate-800">{msg}</p>}
-      </section>
-    </>
+    <BoundScreen code="VHCI03I" widgets={widgets} busy={busy}
+      onChange={(w, x) => { if (F[w]) setV(s => ({ ...s, [F[w]]: String(x) })); }}
+      onSelect={(w, i) => { if (w === "cmbCarStatus") setV(s => ({ ...s, status: statuses[i - 1] ?? "" })); }}
+      onPress={w => {
+        if (w === "pbtUpdate") return void change();
+        if (w === "pbtClear") { if (o) reset(o); setCurrent(""); return; }
+        if (w === "pbtUpdate1") return open("VHYT03I", "Change Location", v.car ? { carNo: v.car, whichGui: "VHCI03I" } : { whichGui: "VHCI03I" });
+        if (w === "pbtUpdate2") return open("VHCI02I", "CI - Service", v.car ? { carNo: v.car } : {});
+        if (w === "pbtUpdate3" && pass) return open("VHVM11I", "Vehicle Parts Status / Mod Tracking", { carNo: pass.car, incdNo: pass.incident, eventStat: pass.status,
+          eventType: pass.eventType, dateInitialized: pass.dateInitialized, passFromGui: pass.from });
+        if (w === "pbtReturn") return app.back();
+      }} />
   );
 }

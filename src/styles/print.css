@@ -1,0 +1,44 @@
+/* The reference's print rules (MARIS-UPDATED_WEB (4)): Print sends only #print-root (the page in front) to the printer. Copied verbatim. */
+/* ---------- printing: only #print-root (the window in front) ---------- */
+#print-root { display: none; }
+@media print {
+  body.printing { background: #fff !important; }
+  body.printing > *:not(#print-root) { display: none !important; }
+  body.printing #print-root { display: block; color: #000; }
+  #print-root .pr-head { display: flex; justify-content: space-between; gap: 16px; font: 600 12px/16px Roboto, Arial, sans-serif; color: #1e3a5f;
+    border-bottom: 1.5px solid #1e3a5f; padding-bottom: 6px; margin-bottom: 10px; }
+  #print-root .pr-head span { font-weight: 400; color: #4a5872; }
+  #print-root .pr-report { margin: 0; white-space: pre; font: 12px/13px "Courier New", Courier, monospace; color: #000; background: none; }
+  #print-root .pr-screen { position: relative; border: 0 !important; border-radius: 0; box-shadow: none !important; background: #fff !important; overflow: visible !important; }
+  #print-root .pr-screen .canvas { position: relative; width: auto !important; }
+  #print-root .k-grp, #print-root .group { box-shadow: none; }
+  #print-root .k-inp, #print-root .k-sel, #print-root .btn { box-shadow: none; }
+  html, body, #print-root, #print-root * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  #print-root .k-tbl, #print-root .tbl { border-collapse: collapse; }
+  #print-root .k-tbl th { background: #eef3f9 !important; }
+  #print-root .k-tbl td, #print-root .k-tbl th { border: 1px solid #d8e0ea !important; }
+  #print-root .titlebar { background: linear-gradient(90deg, #1e3a5f, #2b5c9e) !important; color: #fff !important; }
+}
+@media print { #print-root .pr-screen .btn:not([style*="Courier"]), #print-root .pr-screen .mm-btn { visibility: hidden !important; } }
+/* printing keeps the theme on screen (the app never switches theme to print); in the dark theme the dark
+   backgrounds are printed as they are shown, so light text stays readable on paper */
+@media print {
+  html[data-theme=dark], html[data-theme=dark] body, html[data-theme=dark] * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  /* the print copy in the dark theme: the page, header and screen in the dark palette, as on screen */
+  html[data-theme=dark] body.printing, html[data-theme=dark] body.printing #print-root { background: #0b1826 !important; color: #dbe6f1 !important; }
+  html[data-theme=dark] #print-root .pr-head { color: #e6eef7; border-bottom-color: #2a405a; }
+  html[data-theme=dark] #print-root .pr-head span { color: #9fb2c8; }
+  html[data-theme=dark] #print-root .pr-report { color: #dbe6f1; }
+  html[data-theme=dark] #print-root .pr-screen { background: #0b1826 !important; }
+  html[data-theme=dark] #print-root .k-tbl th { background: #12304a !important; color: #9fdcf8 !important; }
+  html[data-theme=dark] #print-root .k-tbl td, html[data-theme=dark] #print-root .k-tbl th { border-color: #22364b !important; }
+  html[data-theme=dark] #print-root .k-lbl, html[data-theme=dark] #print-root .k-leg { color: #c9d6e4 !important; }
+}
+/* Print of a map: the 2D map exactly as the 2D view shows it (its helper lines stay hidden, track lines in the same slate) */
+#print-root .map-svg [stroke="#3f8ad9"], #print-root .map-svg [stroke="#3f8ad6"] { stroke-opacity: 0 !important; }
+#print-root .map-svg .trk, #print-root .map-svg [stroke="#3f8ad7"], #print-root .map-svg path[stroke="#8ea2bc"], #print-root .map-svg line[stroke="#8ea2bc"] { stroke: #7b8aa0 !important; stroke-width: 1.3px !important; }
+#print-root .map-svg .trk-in { stroke: #d4e2ee !important; }
+#print-root .map-svg [stroke="#4ba6ea"] { stroke: #7b8aa0 !important; }
+#print-root .map-lines { display: inline !important; filter: brightness(0) saturate(100%) invert(58%) sepia(9%) saturate(841%) hue-rotate(176deg) brightness(91%) contrast(86%) !important; }
+#print-root .x3d, #print-root .m3d, #print-root .m3d-stage { display: none !important; }
+#print-root .map-svg.bmp-art .trk, #print-root .map-svg.bmp-art .trk-in { opacity: 0 !important; }   /* print: the 2D map as the 2D view shows it (the 3D track bands stay hidden) */

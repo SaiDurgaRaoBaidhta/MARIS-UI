@@ -1,115 +1,150 @@
-/* ICS / MARIS messages received (old screens VHIC30I criteria and VHIC31I report), on the clean API.
- * The old screen's rules the page keeps: grouping by yard turns the location list off and the other way round;
- * consist order turns the message code list and the grouping off; Print needs a printer. */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
-import { fetchMessages, fetchOptions, printReport, type IcsCriteria, type IcsOptions, type IcsReport } from "./api";
+/* ICS / MARIS messages received on the clean API (/api/v1/ics), drawn as the old screens: VHIC32I (the sub-menu), VHIC30I
+ * (criteria: revenue date, report order, yard or location, message train code, printer; Display and Hard Copy) and VHIC31I
+ * (the report). Each page is the old screen's layout (BoundScreen) with its widgets bound by their EGL names, as the old
+ * VHIC3xIConnections bound them (tools/egl-connections.mjs VHIC30I …). The old screen's rules the page keeps
+ * (VHIC30IS-RPT-TYPE / -LOC-TYPE / -HARD-COPY / -SELECT): consist order turns the message code list and the yard / location
+ * choice off; yard turns the location list off and location the yard list; Hard Copy waits for a printer; a bad or future
+ * revenue date is refused before anything runs. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { fetchMessages, fetchOptions, printReport, type Code, type IcsCriteria, type IcsOptions, type IcsReport } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 disabled:bg-slate-100 disabled:text-slate-400 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark dark:disabled:bg-[#182b40]";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const BAD_DATE = "You Have Entered an Invalid Date  or A Future Date";
+const PICKUP = "The Report You Requested Has Been Submitted, You Make Pick It Up at your Selected printer";
 
-const COLUMNS: [string, (m: IcsReport["messages"][number]) => string][] = [
-  ["Received", m => m.received], ["Type", m => m.type], ["Consist", m => m.consist], ["To", m => m.consistTo],
-  ["Size", m => String(m.size || "")], ["Location", m => m.location], ["ICS loc", m => m.icsLocation], ["Dir", m => m.direction],
-  ["In zone", m => m.inZone], ["Created", m => m.created], ["ICS created", m => m.icsCreated], ["Seq", m => String(m.sequence || "")],
-  ["CD", m => m.processed], ["Function", m => m.function], ["Completed", m => m.completed], ["Cars", m => m.cars.join(" ")],
-];
+/** yyyy-mm-dd <-> the old screen's MM-DD-YYYY */
+const toMdy = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim()); return m ? `${m[2]}-${m[3]}-${m[1]}` : iso; };
+const toIso = (mdy: string) => { const m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(mdy.trim()); return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : ""; };
+/** VHIC30IS-SELECT: a real date, from 2001 on, not after today */
+function goodDate(mdy: string): boolean {
+  const iso = toIso(mdy); if (!iso) return false;
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d || y < 2001) return false;
+  const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return dt <= today;
+}
+/** the old lists' entries: CODE - DESCRIPTION, ALL last */
+const entries = (codes: Code[]) => codes.map(c => `${c.code} - ${c.description}`);
+const codeAt = (codes: Code[], i: number) => (i > 0 ? codes[i - 1]?.code : undefined) ?? "ALL";
+const allAt = (codes: Code[]) => Math.max(1, codes.findIndex(c => c.code === "ALL") + 1);
 
+/** what VHIC30I passes to VHIC31I (VHIC30I-PASSVALUE) */
+export type IcsPass = { c: IcsCriteria; revDate: string }
+
+/* what the criteria show, kept while the report is open over them */
+type Kept = { revDate: string; report: number; loc: number; yard: number; location: number; msg: number; printer: number };
+const kept: { v: Kept | null } = { v: null };
+let optionsOnce: Promise<IcsOptions> | null = null;
+const options = () => optionsOnce ??= fetchOptions().catch(e => { optionsOnce = null; throw e; });
+
+/** VHIC30I – ICS Reports Criteria Selection */
+export function IcsCriteriaPage() {
+  const app = useApp();
+  const [o, setO] = useState<IcsOptions | null>(null);
+  const [v, setV] = useState<Kept>(kept.v ?? { revDate: "", report: 0, loc: 0, yard: 0, location: 0, msg: 0, printer: 0 });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { kept.v = v; }, [v]);
+  // opening (VHIC30IS-BEGIN): printers (WS70A01), revenue date (VHIC30A), yards (VHRT04A), locations (VHIC30B), message codes (VHIC30C); ALL chosen
+  useEffect(() => {
+    options().then(x => {
+      setO(x); x.warnings.forEach(w => app.toast(w, "err"));
+      setV(s => s.revDate ? s : { ...s, revDate: toMdy(x.revenueDate), yard: allAt(x.yards), location: allAt(x.locations), msg: allAt(x.messageCodes) });
+    }).catch(e => app.toast(text(e), "err"));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const yards = o?.yards ?? [], locs = o?.locations ?? [], msgs = o?.messageCodes ?? [], printers = o?.printers ?? [];
+  const consist = v.report === 2;
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text3: { value: v.revDate },
+    Radio_Button_Set1: { selected: [v.report] },
+    Radio_Button_Set2: { selected: [v.loc], enabled: !consist },
+    "Drop-down_List1": { items: entries(yards), selected: [v.yard], enabled: v.loc !== 2 },
+    Label3: { enabled: v.loc !== 2 },
+    "Drop-down_List3": { items: entries(locs), selected: [v.location], enabled: v.loc !== 1 },
+    Label5: { enabled: v.loc !== 1 },
+    "Drop-down_List2": { items: entries(msgs), selected: [v.msg], enabled: !consist },
+    Label1: { enabled: !consist },
+    Container_Details1: { rows: printers.map(p => [p.description, p.vtam]), selected: [v.printer] },
+    Push_Button2: { enabled: v.printer > 0 },
+  }), [v, consist, yards, locs, msgs, printers]);
+
+  const criteria = (): IcsCriteria => ({ revenueDate: toIso(v.revDate), order: consist ? "consist" : "time", groupBy: v.loc === 2 ? "location" : "yard",
+    yard: codeAt(yards, v.yard), location: codeAt(locs, v.location), messageCode: codeAt(msgs, v.msg) });
+  const display = async () => {
+    if (!goodDate(v.revDate)) return void app.info(BAD_DATE, "Information Message");
+    app.open({ kind: "screen", key: "egl:VHIC31I", label: "ICS / MARIS Message Received Report", params: { c: criteria(), revDate: v.revDate } satisfies IcsPass });
+  };
+  const hardCopy = async () => {
+    const p = printers[v.printer - 1]; if (!p) return;
+    if (!goodDate(v.revDate)) return void app.info(BAD_DATE, "Information Message");
+    setBusy(true);
+    try { await printReport(criteria(), p.vtam); await app.info(PICKUP, "Information Message"); }
+    catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  };
+  const clear = () => setV(s => ({ ...s, printer: 0, yard: allAt(yards), location: allAt(locs), msg: allAt(msgs) }));
+  return (
+    <BoundScreen code="VHIC30I" widgets={widgets} busy={busy}
+      onChange={(w, x) => { if (w === "Text3") setV(s => ({ ...s, revDate: String(x) })); }}
+      onSelect={(w, i) => {
+        if (w === "Radio_Button_Set1") setV(s => ({ ...s, report: i }));
+        else if (w === "Radio_Button_Set2") setV(s => ({ ...s, loc: i }));
+        else if (w === "Drop-down_List1") setV(s => ({ ...s, yard: i }));
+        else if (w === "Drop-down_List3") setV(s => ({ ...s, location: i }));
+        else if (w === "Drop-down_List2") setV(s => ({ ...s, msg: i }));
+        else if (w === "Container_Details1") setV(s => ({ ...s, printer: i }));
+      }}
+      onPress={w => {
+        if (w === "Push_Button3") return void display();
+        if (w === "Push_Button2") return void hardCopy();
+        if (w === "Push_Button4") return clear();
+        if (w === "Push_Button1") { kept.v = null; return app.back(); }
+      }} />
+  );
+}
+
+/** "MM-DD-YYYY HH:MM:SS" -> [date, time] */
+const split = (s: string) => { const t = (s || "").trim(), i = t.indexOf(" "); return i < 0 ? [t, ""] : [t.slice(0, i), t.slice(i + 1).trim()]; };
+const num = (n: number) => (n ? String(n) : "");
+
+/** VHIC31I – ICS / MARIS Message Received Report: VHIC31A for the criteria of VHIC30I */
 export function IcsReportPage() {
   const app = useApp();
-  const [options, setOptions] = useState<IcsOptions | null>(null);
-  const [c, setC] = useState<IcsCriteria>({ revenueDate: "", order: "time", groupBy: "yard", yard: "ALL", location: "ALL", messageCode: "ALL" });
-  const [printer, setPrinter] = useState("");
+  const { c, revDate = "" } = usePageParams<IcsPass>();
   const [report, setReport] = useState<IcsReport | null>(null);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
   useEffect(() => {
-    fetchOptions().then(o => { setOptions(o); setC(x => ({ ...x, revenueDate: x.revenueDate || o.revenueDate })); })
-      .catch(e => setError(e instanceof Error ? e.message : String(e)));
-  }, []);
-
-  const set = <K extends keyof IcsCriteria>(k: K, v: IcsCriteria[K]) => setC(x => ({ ...x, [k]: v }));
-  const display = async () => {
-    setBusy(true); setError("");
-    try { setReport(await fetchMessages(c)); }
-    catch (e) { setReport(null); setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    if (!c) return;
+    setBusy(true);
+    fetchMessages(c).then(setReport).catch(e => app.toast(text(e), "err")).finally(() => setBusy(false));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = (report?.messages ?? []).map(m => {
+    const cars = Array.from({ length: 10 }, (_, i) => m.cars[i] ?? "");
+    return [...split(m.received), m.type, m.consist, m.consistTo, num(m.size), m.location, m.icsLocation, m.direction, m.inZone,
+      ...split(m.created), ...split(m.icsCreated), num(m.sequence), m.processed, m.function, ...split(m.completed), ...cars, m.revenueDate];
+  });
+  const widgets: Record<string, BoundWidget> = {
+    Text1: { value: revDate },
+    Text2: { value: c?.location ?? "" },
+    Text3: { value: c?.yard ?? "" },
+    Text5: { value: c?.messageCode ?? "" },
+    Text4: { value: report ? String(report.count) : "" },
+    Label7: { visible: !!report?.maxRowsReached },
+    VAGen_Container_Details_DATA_ROW: { rows, selected: [0] },
   };
-  const print = async () => {
-    setBusy(true); setError("");
-    try { app.toast((await printReport(c, printer)).message, "ok"); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  };
+  return <BoundScreen code="VHIC31I" widgets={widgets} busy={busy} onPress={w => { if (w === "Push_Button1") app.back(); }} />;
+}
 
-  const consist = c.order === "consist";
-  if (!options) return <><PageHead title="ICS Reports" code="VHIC30I" />
-    {error ? <p role="alert" className="m-2 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p> : <p role="status" className="p-8 text-slate-500">Loading the report options from MARIS…</p>}</>;
+/** VHIC32I – ICS / Maris Report Sub-Menu: its square opens the criteria (VHIC30I) */
+export function IcsMenuPage() {
+  const app = useApp();
   return (
-    <>
-      <PageHead title="ICS Reports" code="VHIC30I" />
-      <section aria-label="Report criteria" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        {options?.warnings.map(w => <p key={w} className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{w}</p>)}
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className={label}>Revenue date
-            <input type="date" className={field} value={c.revenueDate} onChange={e => set("revenueDate", e.target.value)} />
-          </label>
-          <fieldset className="flex flex-col gap-1 text-[13px]">
-            <legend className="font-semibold text-slate-600 dark:text-[#c9d6e4]">Order</legend>
-            <label><input type="radio" name="order" checked={!consist} onChange={() => set("order", "time")} /> Date / time received</label>
-            <label><input type="radio" name="order" checked={consist} onChange={() => set("order", "consist")} /> Consist, date / time received</label>
-          </fieldset>
-          <fieldset className="flex flex-col gap-1 text-[13px]" disabled={consist}>
-            <legend className="font-semibold text-slate-600 dark:text-[#c9d6e4]">Group by</legend>
-            <label><input type="radio" name="groupBy" checked={c.groupBy === "yard"} onChange={() => set("groupBy", "yard")} /> By yard tracking yard</label>
-            <label><input type="radio" name="groupBy" checked={c.groupBy === "location"} onChange={() => set("groupBy", "location")} /> By location</label>
-          </fieldset>
-          <label className={label}>Yard
-            <select className={field} value={c.yard} disabled={c.groupBy !== "yard"} onChange={e => set("yard", e.target.value)}>
-              {options?.yards.map(y => <option key={y.code} value={y.code}>{y.code} – {y.description}</option>)}
-            </select>
-          </label>
-          <label className={label}>Location
-            <select className={field} value={c.location} disabled={c.groupBy !== "location"} onChange={e => set("location", e.target.value)}>
-              {options?.locations.map(l => <option key={l.code} value={l.code}>{l.code} – {l.description}</option>)}
-            </select>
-          </label>
-          <label className={label}>Message code
-            <select className={field} value={c.messageCode} disabled={consist} onChange={e => set("messageCode", e.target.value)}>
-              {options?.messageCodes.map(m => <option key={m.code} value={m.code}>{m.code} – {m.description}</option>)}
-            </select>
-          </label>
-          <label className={label}>Printer
-            <select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-              <option value="">Choose a printer for Print</option>
-              {options?.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="mt-4 flex gap-2">
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !options} onClick={display}>Display</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !printer} onClick={print}>Print</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-      </section>
-      {report && (
-        <section aria-label="Report" className="mx-2 mb-6">
-          <p className="mb-2 text-sm text-slate-600 dark:text-[#c9d6e4]">
-            {report.count} message{report.count === 1 ? "" : "s"} for {report.revenueDate}
-            {report.maxRowsReached && <strong className="ml-2 text-red-700"> Maximum number of rows (150) was reached.</strong>}
-          </p>
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-            <table aria-label={`ICS messages for ${report.revenueDate}`} className="w-full border-collapse text-[12px]">
-              <thead><tr>{COLUMNS.map(([h]) => <th key={h} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]">{h}</th>)}</tr></thead>
-              <tbody>{report.messages.map((m, i) => (
-                <tr key={i} className="even:bg-slate-50 dark:even:bg-[#0f2032]">{COLUMNS.map(([h, f]) => <td key={h} className="whitespace-nowrap px-2 py-1">{f(m)}</td>)}</tr>))}
-              </tbody>
-            </table>
-          </div>
-        </section>)}
-    </>
+    <BoundScreen code="VHIC32I" widgets={{}}
+      onPress={w => {
+        if (w === "Push_Button17") return app.open({ kind: "screen", key: "egl:VHIC30I", label: "ICS Reports Criteria Selection" });
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }

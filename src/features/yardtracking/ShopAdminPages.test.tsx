@@ -1,10 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect } from "react";
 import { describe, expect, it } from "vitest";
 import { AppProvider, useApp } from "@/shared/lib/app-state";
+import { CLEAN_PAGES } from "@/features/screens/cleanPages";
 import { fakeMiddleware } from "@/test/fetch";
-import { ShopAdminMapPage, ShopMovePage } from "./ShopAdminPages";
+import { button, field, onScreen, renderScreen } from "@/test/screens";
+import { ShopAdminMapPage } from "./ShopAdminPages";
 
 const MAP = {
   map: "hayward", screen: "VHYT10I", yard: "HY", report: { whichReport: "SHOPSTAT", yard: "HY" },
@@ -56,29 +57,25 @@ const VIEW = {
   compressAsked: false, insertLabel: [], message: "",
 };
 
-function Open({ query, children }: { query: string; children: React.ReactNode }) {
-  const app = useApp();
-  useEffect(() => { app.open({ kind: "screen", key: `egl:VHYT03I?${query}`, label: "VHYT03I" }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <>{children}</>;
-}
-
-describe("shop car move (old VHYT03I / VHYT42I)", () => {
+describe("shop car move (old VHYT03I / VHYT42I), drawn as the old screens", () => {
   it("opens with the map's values and sends Update with the choices", async () => {
     const mw = fakeMiddleware({
       "POST /api/v1/yard-tracking/shop-move": () => ({ body: VIEW }),
       "POST /api/v1/yard-tracking/shop-move/update": () => ({ body: { message: "Update successful", question: null } }),
     });
-    render(<AppProvider><Open query="carNo=1101&yrdTrkgYrd=HY&yrdSubLoc=TT&newYrdLoc=TT&carNo2=&posnNoFrom=2&posnNoTo=5&whichGui=VHYT03I"><ShopMovePage /></Open></AppProvider>);
-    expect(await screen.findByText(/GO\s+TI/)).toBeInTheDocument();
+    renderScreen("VHYT03I?carNo=1101&yrdTrkgYrd=HY&yrdSubLoc=TT&newYrdLoc=TT&carNo2=&posnNoFrom=2&posnNoTo=5&whichGui=VHYT03I"); await onScreen("VHYT03I");
+    await waitFor(() => expect(field("Text7")).toHaveValue("GO    TI"));
+    expect(field("Text1")).toHaveValue("1101");
+    expect(field("CrntRsnCD_txt")).toHaveValue("M1  - WAITING");
     expect((mw.calls("/api/v1/yard-tracking/shop-move").at(-1)?.body as { context: { posnNoTo: number } }).context.posnNoTo).toBe(5);
-    await userEvent.selectOptions(screen.getByLabelText("New Reason Code"), "P2");
-    await userEvent.selectOptions(screen.getByLabelText("New Shop Location"), "1B");
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    expect(await screen.findByText("Update successful")).toBeInTheDocument();
+    await userEvent.selectOptions(field<HTMLSelectElement>("NRsnCD_Drpwn"), "2");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List2"), "2");
+    await userEvent.click(button("Update"));
+    await waitFor(() => expect(field("Text6")).toHaveValue("Update successful"));
     expect(mw.calls("/api/v1/yard-tracking/shop-move/update")[0].body).toMatchObject({ reason: "P2", location: "1B", reasonUnchanged: false });
   });
 
-  it("asks the old reason check and goes on with Reason Is Not Changing", async () => {
+  it("opens the old reason check window (VHYT42I) and goes on with Reason Is Not Changing", async () => {
     const mw = fakeMiddleware({
       "POST /api/v1/yard-tracking/shop-move": () => ({ body: VIEW }),
       "POST /api/v1/yard-tracking/shop-move/update": req => ({ body: (req.body as { reasonUnchanged: boolean }).reasonUnchanged
@@ -86,11 +83,19 @@ describe("shop car move (old VHYT03I / VHYT42I)", () => {
         : { message: "", question: { title: "Reason Code Change Verification Window", text: "Reason code was not changed. Please verify current reason is still valid",
             keepButton: "Reason Is Not Changing", changeButton: "Change Reason", reason: "M1  - WAITING" } } }),
     });
-    render(<AppProvider><Open query="carNo=1101&yrdTrkgYrd=HY"><ShopMovePage /></Open></AppProvider>);
-    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
-    expect(await screen.findByRole("dialog", { name: "Reason Code Change Verification Window" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Reason Is Not Changing" }));
-    expect(await screen.findByText("Update successful")).toBeInTheDocument();
+    renderScreen("VHYT03I?carNo=1101&yrdTrkgYrd=HY"); await onScreen("VHYT03I");
+    await waitFor(() => expect(field("Text7")).toHaveValue("GO    TI"));
+    await userEvent.click(button("Update"));
+    await onScreen("VHYT42I");
+    expect(field("RsnCD_txt")).toHaveValue("M1  - WAITING");
+    await userEvent.click(button("Reason Is Not Changing"));
+    await onScreen("VHYT03I");
+    await waitFor(() => expect(field("Text6")).toHaveValue("Update successful"));
     expect(mw.calls("/api/v1/yard-tracking/shop-move/update").at(-1)?.body).toMatchObject({ reasonUnchanged: true });
+    expect(mw.calls("/api/v1/yard-tracking/shop-move")).toHaveLength(1);              // the car move kept its choices
+  });
+
+  it("is the page of the old screens", () => {
+    for (const code of ["VHYT03I", "VHYT42I"]) expect(CLEAN_PAGES[code]).toBeDefined();
   });
 });

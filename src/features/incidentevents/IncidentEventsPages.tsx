@@ -1,75 +1,132 @@
-/* Event and incident log (old screens VHIE01I and its printer selection VHIE02I) and train or car look-up (VHIE06I). */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
+/* Event and incident log (old VHIE01I), its printer selection (VHIE02I, also opened by the work sheet VHIE03I and the event
+ * detail VHIE04I) and the train or car look-up (VHIE06I), drawn as the old screens (BoundScreen) with their widgets bound by
+ * their EGL names, as the old VHIE0xIConnections bound them (tools/egl-connections.mjs VHIE01I …). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { consistCars, consistOfCar, listIncidents, printIncidents, printers, revenueDate, type IncidentLog, type Printer } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const errText = (e: unknown) => e instanceof Error ? e.message : String(e);
-const Alert = ({ text }: { text: string }) => text ? <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{text}</p> : null;
-const Note = ({ text }: { text?: string | null }) => text ? <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{text}</p> : null;
+export const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** the old screens show MM-DD-YYYY; the API takes yyyy-MM-dd */
+export const mdy = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(5, 7)}-${iso.slice(8, 10)}-${iso.slice(0, 4)}` : iso;
+export const iso = (d: string) => {
+  const s = d.trim(), m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(s);
+  return m ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : s;
+};
 
+/* what the log shows, kept while a child screen (VHSV06I, VHIE02I) is open over it */
+const kept: { from: string; to: string; log: IncidentLog | null; child: boolean } = { from: "", to: "", log: null, child: false };
+
+/** VHIE01I – Revenue Incident Log: the incidents of a date range (VHIE01A); a row opens the car's incident (VHSV06I) */
 export function IncidentLogPage() {
   const app = useApp();
-  const [from, setFrom] = useState(""), [to, setTo] = useState("");
-  const [printerList, setPrinterList] = useState<Printer[]>([]), [printer, setPrinter] = useState("");
-  const [log, setLog] = useState<IncidentLog | null>(null);
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const p = usePageParams<{ from: string; to: string; list: boolean }>();
+  const [back] = useState(() => kept.child);   // back from a child screen: what it showed
+  useEffect(() => { kept.child = false; }, []);
+  const [from, setFrom] = useState(p.from ? mdy(p.from) : back ? kept.from : "");
+  const [to, setTo] = useState(p.to ? mdy(p.to) : back ? kept.to : "");
+  const [log, setLog] = useState<IncidentLog | null>(back ? kept.log : null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { Object.assign(kept, { from, to, log }); }, [from, to, log]);
+
+  const list = async (f = from, t = to) => {
+    setBusy(true);
+    try { const l = await listIncidents(iso(f), iso(t)); setLog(l); if (l.message) app.toast(l.message); }
+    catch (e) { setLog(null); app.toast(text(e), "err"); }
+    finally { setBusy(false); }
+  };
+  // opening: the revenue date (VHIE01IS-REVTIME); from the work sheet its date, listed at once (FROM-VHIE03I -> List)
   useEffect(() => {
-    revenueDate().then(r => { setFrom(f => f || r.revenueDate); setTo(t => t || r.revenueDate); }).catch(e => setError(errText(e)));
-    printers().then(setPrinterList).catch(() => setPrinterList([]));
-  }, []);
-  const run = async (f: () => Promise<void>) => { setBusy(true); setError(""); try { await f(); } catch (e) { setError(errText(e)); } finally { setBusy(false); } };
+    if (back) return;
+    if (p.from) { if (p.list) void list(mdy(p.from), mdy(p.to ?? p.from)); return; }
+    revenueDate().then(r => { setFrom(f => f || mdy(r.revenueDate)); setTo(t => t || mdy(r.revenueDate)); }).catch(e => app.toast(text(e), "err"));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rows = log?.incidents ?? [];
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text1: { value: from }, Text2: { value: to },
+    VAGen_Container_Details_DATA_ROW: { rows: rows.map(i => [i.revenueDate, i.incident, i.car, i.status, i.symptom, i.time, i.speed, i.direction, i.location, i.consist, i.narrative]),
+      selected: [0] },
+  }), [from, to, rows]);
   return (
-    <>
-      <PageHead title="Event and Incident Log" code="VHIE01I" />
-      <section aria-label="Criteria" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>From<input type="date" className={field} value={from} onChange={e => setFrom(e.target.value)} /></label>
-          <label className={label}>To<input type="date" className={field} value={to} onChange={e => setTo(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={() => run(async () => { setLog(null); setLog(await listIncidents(from, to)); })}>List</button>
-          <label className={label}>Printer<select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-            <option value="">Choose a printer for Print</option>{printerList.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}</select></label>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !printer}
-            onClick={() => run(async () => app.toast((await printIncidents(from, to, printer)).message, "ok"))}>Print</button>
-        </div>
-        <Alert text={error} /><Note text={log?.message} />
-      </section>
-      {log && log.count > 0 && <div className="mx-2 mb-6 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-        <table aria-label="Incidents" className="w-full border-collapse text-[13px]">
-          <thead><tr>{["Rev Date", "Incd No", "Car", "Incd Stat", "Symp", "Time", "Speed", "Dir", "Loc", "Con No", "Narrative"].map(h =>
-            <th key={h} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]">{h}</th>)}</tr></thead>
-          <tbody>{log.incidents.map((i, n) => <tr key={n} className="even:bg-slate-50 dark:even:bg-[#0f2032]">
-            {[i.revenueDate, i.incident, i.car, i.status, i.symptom, i.time, i.speed, i.direction, i.location, i.consist, i.narrative].map((v, k) => <td key={k} className="px-2 py-1">{v}</td>)}</tr>)}</tbody>
-        </table></div>}
-    </>
+    <BoundScreen code="VHIE01I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "Text1") setFrom(String(v)); if (w === "Text2") setTo(String(v)); }}
+      onSelect={(w, i) => {
+        const r = rows[i - 1];   // VHIE01IS-MOVE: the car's incident (VHSV06I); closing it clears the selection
+        if (w === "VAGen_Container_Details_DATA_ROW" && r) { kept.child = true; app.open({ kind: "screen", key: "egl:VHSV06I", label: "Car Inquiry", params: { car: r.car, incident: r.incident, whichGui: "VHIE01" } }); }
+      }}
+      onPress={w => {
+        if (w === "Push_Button3") return void list();
+        if (w === "Push_Button2") { kept.child = true; return app.open({ kind: "screen", key: "egl:VHIE02I", label: "Reports Criteria Selection", params: { from: iso(from), to: iso(to), report: "INCLOG" } }); }
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }
 
-export function ConsistLookupPage() {
-  const [car, setCar] = useState(""), [consist, setConsist] = useState("");
-  const [cars, setCars] = useState<string[]>([]);
-  const [message, setMessage] = useState<string | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const run = async (f: () => Promise<void>) => { setBusy(true); setError(""); setMessage(null); try { await f(); } catch (e) { setError(errText(e)); } finally { setBusy(false); } };
+/** VHIE02I – printer selection for a report: the log (INCLOG, VHIE02A); the work sheet's (VHIE03I) and an event's (VHIE04I) */
+export function ReportPrinterPage() {
+  const app = useApp();
+  const { from = "", to = "", report = "INCLOG" } = usePageParams<{ from: string; to: string; report: string }>();
+  const [list, setList] = useState<Printer[]>([]);
+  const [printer, setPrinter] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { printers().then(setList).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const widgets: Record<string, BoundWidget> = {
+    Text1: { value: mdy(from) }, Text2: { value: mdy(to) },
+    Container_Details1: { rows: list.map(p => [p.description, p.vtam]), selected: [printer] },
+    Push_Button2: { enabled: printer > 0 },
+  };
+  const submit = async () => {
+    const p = list[printer - 1]; if (!p) return;
+    // the work sheet's (VHIE02B) and an event's (VHIE02C) printed reports have no clean API yet
+    if (report !== "INCLOG") return app.toast("Printing this report is not available yet.", "err");
+    setBusy(true);
+    try { const r = await printIncidents(from, to, p.vtam); setPrinter(0); await app.info(r.message, "Information Message"); }
+    catch (e) { app.toast(text(e), "err"); }
+    finally { setBusy(false); }
+  };
   return (
-    <>
-      <PageHead title="Train or Car Look Up" code="VHIE06I" />
-      <section aria-label="Search" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Car No<input className={`${field} w-24`} maxLength={4} value={car} onChange={e => setCar(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !car}
-            onClick={() => run(async () => { const r = await consistOfCar(car); setConsist(r.consist); setMessage(r.message); setCars([]); })}>Find Train</button>
-          <label className={label}>Train No<input className={`${field} w-28`} maxLength={6} value={consist} onChange={e => setConsist(e.target.value)} /></label>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !consist}
-            onClick={() => run(async () => { const r = await consistCars(consist); setCars(r.cars); setMessage(r.message); if (!r.message) setConsist(r.consist); })}>Find Cars</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={() => { setCar(""); setConsist(""); setCars([]); setMessage(null); setError(""); }}>Clear</button>
-        </div>
-        <Alert text={error} /><Note text={message} />
-      </section>
-      {cars.length > 0 && <ol aria-label="Cars" className="mx-2 mb-6 flex flex-wrap gap-2">
-        {cars.map((c, i) => <li key={i} className="rounded-lg border border-slate-200 bg-white px-3 py-1 font-mono dark:border-line-dark dark:bg-panel-dark">{c}</li>)}</ol>}
-    </>
+    <BoundScreen code="VHIE02I" widgets={widgets} busy={busy}
+      onSelect={(w, i) => { if (w === "Container_Details1") setPrinter(i); }}
+      onPress={w => {
+        if (w === "Push_Button2") return void submit();
+        if (w === "Push_Button4") return setPrinter(0);
+        if (w === "Push_Button1") return app.back();
+      }} />
+  );
+}
+
+const CAR_FIELDS = ["Text14", "Text15", "Text16", "Text17", "Text18", "Text19", "Text20", "Text21", "Text22", "Text23"];
+
+/** VHIE06I – Train or Car Look Up: the train of a car (VHIE03H), then its cars (VHIE06A) */
+export function ConsistLookupPage() {
+  const app = useApp();
+  const [car, setCar] = useState(""), [train, setTrain] = useState(""), [consist, setConsist] = useState("");
+  const [cars, setCars] = useState<string[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (f: () => Promise<void>) => { setBusy(true); setMsg(""); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const findCars = async (c: string) => {
+    const r = await consistCars(c);
+    setCars(r.cars); if (r.message) setMsg(r.message); else setConsist(r.consist);
+  };
+  const widgets: Record<string, BoundWidget> = {
+    Text1: { value: car }, Text2: { value: train }, Text7: { value: consist }, Text3: { value: msg },
+    ...Object.fromEntries(CAR_FIELDS.map((w, i) => [w, { value: cars[i] ?? "" }])),
+  };
+  return (
+    <BoundScreen code="VHIE06I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "Text1") setCar(String(v)); if (w === "Text7") setConsist(String(v)); }}
+      onPress={w => {
+        // Find Train: the car's train, then its cars at once (VHIE06-CAR-NO -> CLICK-FIND-CARS)
+        if (w === "Push_Button3") return void run(async () => {
+          const r = await consistOfCar(car);
+          if (r.message) { setMsg(r.message); setTrain(""); return; }
+          setTrain(r.consist); setConsist(r.consist); await findCars(r.consist);
+        });
+        if (w === "Push_Button4") return void run(() => findCars(consist));
+        if (w === "Push_Button2") { setCar(""); setTrain(""); setConsist(""); setCars([]); setMsg(""); return; }
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }

@@ -1,57 +1,53 @@
-/* Narratives of a wayside incident, repair or PM: read them one by one (Prv / Nxt) and add the next one (old screen WS13I). */
-import { useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* WS13I – Add Narrative, drawn as the old screen (BoundScreen) with its widgets bound by their EGL names
+ * (tools/egl-connections.mjs WS13I). The opening screen promotes the incident / repair document / PM (WS13IW-PASSVALUE); the
+ * window then shows the latest narrative (WS13IS-GET-NARR: WS13A06 / WS13A02 / WS13A01 -> /wayside/narratives/latest), Prv / Nxt
+ * step through them (FUNCTION UPNARR / DOWNNARR -> /wayside/narratives/step, enabled as MARIS says), Add Narrative adds the text
+ * typed (WS13IS-ADDNARR: WS13A07 / WS13A04 / WS13A05 -> POST /wayside/narratives) and Return closes the window. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { addNarrative, latestNarrative, stepNarrative, type Narrative, type NarrativeContext } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const EMPTY: NarrativeContext = { incident: "", repairDoc: "", pmDept: "", pmEquipment: "", pmLocation: "", pmCycle: "", pmScheduled: "" };
-const FIELDS: [keyof NarrativeContext, string][] = [["incident", "Incident"], ["repairDoc", "Repair doc"], ["pmDept", "PM dept"], ["pmEquipment", "PM equipment"],
-  ["pmLocation", "PM location"], ["pmCycle", "PM cycle"], ["pmScheduled", "PM scheduled"]];
+const str = (v: unknown) => v == null ? "" : String(v);
 
 export function NarrativePage({ context }: { context?: Partial<NarrativeContext> }) {
-  const [c, setC] = useState<NarrativeContext>({ ...EMPTY, ...context });
+  const app = useApp();
+  const params = usePageParams<Partial<NarrativeContext>>();
+  const c = useMemo<NarrativeContext>(() => {
+    const p = { ...params, ...context } as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(EMPTY).map(k => [k, str(p[k])])) as unknown as NarrativeContext;
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [n, setN] = useState<Narrative | null>(null);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
+  const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
   const run = async (f: () => Promise<Narrative>) => {
-    setBusy(true); setError("");
-    try { setN(await f()); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    setBusy(true);
+    try { setN(await f()); return true; } catch (e) { app.toast(text(e), "err"); return false; } finally { setBusy(false); }
   };
-  const add = () => run(async () => { const r = await addNarrative(c, text); setText(""); return r; });
+  // opening: the latest narrative of what the opening screen promoted (WS13IS-GET-NARR)
+  useEffect(() => { if (Object.values(c).some(Boolean)) void run(() => latestNarrative(c)); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    mleCurrentNarrative: { value: n?.text ?? "" },
+    lblusergroup: { value: n?.userGroup ?? "" }, lbldatenarrative: { value: n?.date ?? "" }, lbltimenarrative: { value: n?.time ?? "" },
+    lblnarrno: { value: n ? String(n.row) : "" },
+    mleNewNarrative: { value: draft },
+    pbtupnarr: { enabled: !!n?.hasPrev }, pbtdownnarr: { enabled: !!n?.hasNext },
+  }), [n, draft]);
   return (
-    <>
-      <PageHead title="Narrative" code="WS13I" />
-      <section aria-label="Narrative of" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-3">
-          {FIELDS.map(([k, l]) => (
-            <label key={k} className={label}>{l}
-              <input className={`${field} w-28`} value={c[k]} onChange={e => setC(x => ({ ...x, [k]: e.target.value }))} />
-            </label>))}
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={() => run(() => latestNarrative(c))}>Show</button>
-        </div>
-      </section>
-      {error && <p role="alert" className="mx-2 mb-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-      {n && (
-        <section aria-label="Current Narrative" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-          <p className="mb-2 text-[13px] text-slate-600 dark:text-[#c9d6e4]">Narr No. {n.row} of {n.maxRows} · ID {n.userGroup} · {n.date} {n.time}</p>
-          <p className="whitespace-pre-wrap rounded-lg border border-slate-200 p-3 text-[13px] dark:border-line-dark">{n.text}</p>
-          <div className="mt-3 flex gap-2">
-            <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !n.hasPrev} onClick={() => run(() => stepNarrative(c, "prev", n.row, n.maxRows))}>Prv</button>
-            <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !n.hasNext} onClick={() => run(() => stepNarrative(c, "next", n.row, n.maxRows))}>Nxt</button>
-          </div>
-        </section>)}
-      <section className="mx-2 mb-6 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <label className={label}>Additional Narrative
-          <textarea className="min-h-24 rounded-lg border border-slate-300 p-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark" maxLength={1000}
-            value={text} onChange={e => setText(e.target.value)} />
-        </label>
-        <button type="button" className={`${button} mt-3 bg-bart-600 text-white`} disabled={busy || !text.trim()} onClick={add}>Add Narrative</button>
-      </section>
-    </>
+    <BoundScreen code="WS13I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "mleNewNarrative") setDraft(String(v).slice(0, 1024)); }}
+      onPress={w => {
+        if (w === "pbtupnarr" && n) return void run(() => stepNarrative(c, "prev", n.row, n.maxRows));
+        if (w === "pbtdownnarr" && n) return void run(() => stepNarrative(c, "next", n.row, n.maxRows));
+        if (w === "pbtAddNarrative") {
+          if (!draft.trim()) return;
+          return void run(() => addNarrative(c, draft)).then(ok => { if (ok) setDraft(""); });
+        }
+        if (w === "pbtCancel") return app.back();
+      }} />
   );
 }

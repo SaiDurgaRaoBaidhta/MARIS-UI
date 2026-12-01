@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
+const b = await chromium.launch({ channel: 'chrome' });
+const r = await b.newPage({ viewport: { width: 1440, height: 900 } });
+r.on('dialog', d => d.dismiss());
+await r.goto(REF); await r.waitForSelector('.lg-go'); await r.selectOption('.lg-user', 'MAXADMIN'); await r.click('.lg-go');
+await r.waitForFunction(() => document.querySelectorAll('.sd-sec').length > 0); await r.waitForTimeout(1500);
+await r.evaluate(() => Screens.yardMap(Menus.root(), 'HY')); await r.waitForTimeout(8000);
+await r.screenshot({ path: process.argv[2] + '/mapref-HY-3d.png' });
+const two = await r.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /^\s*2D\s*$/i.test(x.textContent) && x.offsetWidth); if (b) { b.click(); return true; } return [...document.querySelectorAll('button')].filter(x => x.offsetWidth).map(x => x.textContent.trim()).slice(0, 30).join(' | '); });
+console.log('2D button:', two); await r.waitForTimeout(3000);
+await r.screenshot({ path: process.argv[2] + '/mapref-HY-2d.png' });
+await b.close();

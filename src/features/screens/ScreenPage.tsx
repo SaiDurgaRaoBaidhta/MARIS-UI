@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { MENUS, menuItemOff } from "@/features/menu/api";
 import { MenuTiles } from "@/features/menu/MenuTiles";
-import { useElementWidth } from "@/shared/hooks/useElementWidth";
-import { useWindowHeight } from "@/shared/hooks/useWindowHeight";
 import { useApp } from "@/shared/lib/app-state";
 import { fillTokens } from "@/shared/lib/tokens";
 import { PageHead } from "@/shared/ui/PageHead";
@@ -10,6 +9,7 @@ import { liveScreens } from "./live";
 import { LiveScreenPage } from "./LiveScreenPage";
 import { CLEAN_PAGES } from "./cleanPages";
 import { KNOWN, layoutKey } from "./registry";
+import { ScreenFrame } from "./ScreenFrame";
 import { ScreenRenderer, initialValues, type FieldValues } from "./ScreenRenderer";
 import type { ScreenDef } from "./types";
 const norm = (t: string) => t.replace(/\s+/g, " ").replace(/&/g, "").trim().toLowerCase();
@@ -47,7 +47,7 @@ export function ScreenPage({ screenKey, label }: { screenKey: string; label: str
       });
   }, [code, screenKey]);
   if (clean) return <>{clean()}</>;
-  if (live === null) return <><PageHead title={label} /><p className="p-8 text-slate-500" role="status">Loading…</p></>;
+  if (live === null) return <><PageHead title={label} /><div id="wv-view" /></>;
   return live ? <LiveScreenPage screen={live} label={label} /> : <StaticScreenPage screenKey={screenKey} label={label} />;
 }
 
@@ -59,8 +59,6 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
   const [selected, setSelected] = useState<Record<string, number>>({});
   const [rows, setRows] = useState<Record<string, string[][]>>({});
   const [userZoom, setUserZoom] = useState(1);
-  const [box, avail] = useElementWidth();
-  const winH = useWindowHeight();
   const [pick, setPick] = useState<{ cap: string; to: string[] } | null>(null);
 
   useEffect(() => {
@@ -71,22 +69,21 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
   const user = app.session?.user || "";
   const fill = useMemo(() => (v: string) => fillTokens(v, user), [user]);
   const fields = useMemo(() => def ? initialValues(def, fill) : {}, [def, fill]);
-  if (err) return <><PageHead title={label} /><p className="m-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" role="alert">{err}</p></>;
-  if (!def) return <><PageHead title={label} /><p className="p-8 text-slate-500" role="status">Loading…</p></>;
+  if (err) return <><PageHead title={label} /><p className="wv-note" role="alert">{err}</p></>;
+  if (!def) return <><PageHead title={label} /><div id="wv-view" /></>;
 
   const [code, name] = splitTitle(def.title);
-  const isWeb = /\bwebwin\b/.test(def.cls);
-  // fit the page width (up to 115%, as the reference); a screen that is only a little too tall for the window
-  // shrinks to fit instead of scrolling, a much taller one keeps its size and scrolls
-  const byWidth = Math.min(1.15, Math.max(.4, (avail - 4) / def.cw));
-  const byHeight = (winH - 64 - 92 - 40 - 28) / def.ch;   // header, page heading, footer, bottom gap
-  const fit = byHeight < byWidth && byHeight >= byWidth * .8 ? Math.max(.4, byHeight) : byWidth;
-  const zoom = fit * userZoom;
 
   /* what a press does: the EGL wiring first, then what the caption says */
   const openCode = (c: string) => {
     const key = Object.keys(KNOWN).find(k => k.toUpperCase() === ("egl:" + c).toUpperCase()) || "egl:" + c;
     app.open({ kind: "screen", key, label: KNOWN[key] ? splitTitle(KNOWN[key].title)[1] : c });
+  };
+  // a screen with a printer list sends its report to the chosen printer (as MARIS did), it does not print the page
+  const printOrSubmit = () => {
+    const printers = JSON.stringify(def.body || []).match(/"th"[^\]]*?"[^"]*[Pp]rinter/);
+    if (printers) return void app.info("The report has been submitted. Please go to your local printer to pick up your report.", "Information Message");
+    window.print();
   };
   const clear = () => { setValues({}); setSelected({}); setRows({}); };
   const fieldValues = () => Object.fromEntries(Object.entries(fields).filter(([, f]) => f.name).map(([id, f]) => [f.name, String(values[id] ?? f.value)]));
@@ -103,7 +100,7 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
     const cap = norm(w?.cap || rawCap);
     if (w) {
       const prints = /^(print|hard copy|print report|reprint)$/.test(cap) && w.to.every(t => !KNOWN["egl:" + t]);
-      if (prints) return window.print();
+      if (prints) return printOrSubmit();
       if (cap === "clear" && !w.to.length && !w.x) return clear();
       if (/^refresh( map)?$/.test(cap) && !w.to.length && !w.x) { clear(); return app.toast("Refreshed."); }
       if (w.off) return app.toast(`"${w.cap}" is disabled.`);
@@ -116,12 +113,19 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
       if (w.m.length && !w.p.length) return app.toast(w.m[0]);
       if (w.p.length) { call(name!, w.cap, w.p); return; }
     }
-    if (/^(print|hard copy)$/.test(cap)) return window.print();
+    if (/^(print|hard copy)$/.test(cap)) return printOrSubmit();
     if (/^clear( screen)?$/.test(cap)) return clear();
     if (/^(return|exit|cancel|close)$/.test(cap)) return app.back();
     if (cap) call(name || cap, rawCap, w?.p || []);
   };
 
+  // an application's main menu: its functions exactly as the reference lists them (captured with the side bar)
+  const section = def.menu ? MENUS.sections.find(x => x.kind === "menu" && x.to.toUpperCase() === (code || "").toUpperCase()) : undefined;
+  if (section) {
+    const groups = section.groups.map(g => ({ name: g.name, list: g.list.filter(it => !it.dis && !menuItemOff(section.cap, it.label, app.session)).map(it => ({ label: it.label, i: it.i,
+      open: it.key ? () => app.open({ kind: "screen", key: it.key!, label: it.label }) : undefined })) })).filter(g => g.list.length);
+    return <><PageHead title={name || label} code={code} ver={def.ver.trim()} /><MenuTiles groups={groups} /></>;
+  }
   if (def.menu) {
     let i = 0;
     const groups = def.menu.map(g => ({ name: g.name, list: g.list.filter(it => !it.off).map(it => ({ label: it.label, i: i++, open: it.to ? () => {
@@ -134,13 +138,10 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
   return (
     <>
       <PageHead title={name || label} code={code} ver={def.ver.trim()} zoom={{ value: userZoom, set: setUserZoom }} />
-      <div ref={box} className="animate-wv-in overflow-x-auto px-2 pb-6">
-        <div data-screen className={`relative mx-auto leading-[normal] tracking-[-0.005em] ${isWeb || /\bmap\b/.test(def.cls) ? "rounded-[20px] border border-white/85 bg-white shadow-[0_0_0_1px_rgba(169,219,241,.4),0_30px_60px_-36px_rgba(11,37,69,.35)] dark:border-line-dark dark:bg-[#0c1826]" : ""}`}
-          style={{ width: def.cw, height: def.ch, zoom, ...(def.flow ? def.rootStyle : {}) }}>
-          <ScreenRenderer def={def} fill={fill} values={values} setValue={(id, v) => setValues(s => ({ ...s, [id]: v }))} onPress={onPress}
-            selected={selected} onSelectRow={(t, r) => setSelected(s => ({ ...s, [t]: r }))} rows={rows} />
-        </div>
-      </div>
+      <ScreenFrame def={def} userZoom={userZoom}>
+        <ScreenRenderer def={def} fill={fill} values={values} setValue={(id, v) => setValues(s => ({ ...s, [id]: v }))} onPress={onPress}
+          selected={selected} onSelectRow={(t, r) => setSelected(s => ({ ...s, [t]: r }))} rows={rows} />
+      </ScreenFrame>
       {pick && (
         <div className="fixed inset-0 z-[9500] grid place-items-center bg-slate-900/40 p-4" onClick={e => e.target === e.currentTarget && setPick(null)}>
           <div role="dialog" aria-modal="true" aria-label={pick.cap} className="w-[440px] max-w-full rounded-2xl bg-white p-5 shadow-2xl dark:bg-panel-dark">

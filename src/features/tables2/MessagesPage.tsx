@@ -1,238 +1,254 @@
-/* MRS messages received (old VHCCS04I) on the clean API, with the windows it opened shown on the same page: a message's
- * detail and Save (VHCCS05I), its cars (VHCCS06I) and errors (VHCCS07I), and the hard copy (VHCCS18I). The old screen's
- * Delete of a whole message never had a time stamp to send, so it is not offered. */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* MRS messages received on the clean API (/api/v1/tables-2), drawn as the old screens: VHCCS04I (criteria and list),
+ * VHCCS05I (a message's detail and Update), VHCCS06I (its cars), VHCCS07I (its errors) and Vhccs18i (hard copy). Each page is
+ * the old screen's layout (BoundScreen) with its widgets bound by their EGL names, as the old VHCCSxxIConnections bound them
+ * (tools/egl-connections.mjs VHCCS04I …). Child screens open as pages over the list, as the old windows did; closing one
+ * lists again (the old closedWidget -> VHCCS04I_LIST). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
 import {
   deleteCar, deleteError, fetchCars, fetchErrors, fetchOptions, fetchPrintOptions, listMessages, printMessages, saveCar, saveError, saveMessage,
   type Car, type Criteria, type Listing, type Message, type MessageError, type Options, type PrintOptions,
 } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const primary = `${button} bg-bart-600 text-white`;
-const secondary = `${button} border border-slate-300 bg-white text-slate-700`;
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const grid = "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5";
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const str = (v: unknown) => v == null ? "" : typeof v === "object" ? "" : String(v);
+/** a drop-down's entry (1-based) for a value; 0 = none */
+const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
+const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
 
-/** the detail fields VHCCS05I shows and saves (VHCCS5C_DATA's names) */
-const DETAIL: [string, string][] = [
-  ["tsMsgRcvd", "Time Stamp"], ["msgTranCd", "Msg Tran Cd"], ["msgVers", "Msg Vers"], ["msgSeqNo", "Msg Seq No"], ["msgLength", "Msg Length"],
-  ["msgProcessedCd", "Processed Cd"], ["processedByCntrl", "Processed By"], ["msgRejectCd", "Reject Cd"], ["dateTrans", "Date Trans"],
-  ["timeTrans", "Time Trans"], ["dateCreate", "Date Create"], ["timeCreate", "Time Create"], ["dateIcsCreate", "Date ICS Create"],
-  ["timeIcsCreate", "Time ICS Create"], ["dateMsgCmplt", "Date Msg Cmplt"], ["timeMsgCmplt", "Time Msg Cmplt"], ["dateInsrvRev", "Date Insrv Rev"],
-  ["conNo", "Con No"], ["dashNo", "Dash No"], ["conNoTo", "Con No To"], ["dashNoTo", "Dash No To"], ["conSize", "Con Size"],
-  ["conCurrYrd", "Curr Yrd"], ["conCurrLoc", "Curr Loc"], ["conCurrLocIcs", "Curr Loc ICS"], ["conCurrTrkId", "Curr Trk"],
-  ["originLoc", "Origin Loc"], ["originLocIcs", "Origin ICS"], ["originTrkId", "Origin Trk"], ["destLoc", "Dest Loc"], ["destLocIcs", "Dest ICS"],
-  ["destTrkId", "Dest Trk"], ["inZoneFlag", "In Zone"], ["iTrainDir", "Train Dir"], ["iSize", "I Size"], ["iCurrYrd", "I Curr Yrd"],
-  ["iCurrLoc", "I Curr Loc"], ["iConNo", "I Con No"], ["iConTo", "I Con To"], ["iCars", "Cars"], ["funcMsgCmplt", "Func Msg Cmplt"],
-  ["termMsgCmplt", "Term Msg Cmplt"], ["userGrpMsgCmplt", "User Grp"], ["currConNo", "Curr Con No"], ["noCarsInd", "No Cars"],
-  ["pseudoCmpltCd", "Pseudo Cmplt"], ["dateLastUpd", "Date Last Upd"], ["timeLastUpd", "Time Last Upd"], ["termLastUpd", "Term Last Upd"],
-  ["msgData", "Msg Data"],
-];
+/** VHCCS04I's table: its columns' record attributes, in the old screen's order */
+const LIST_COLS = ["tsMsgRcvd", "msgTranCd", "processedByCntrl", "msgProcessedCd", "iCurrLoc", "iCurrYrd", "scanner", "iConTo", "iConNo", "iSize", "iCars",
+  "iTrainDir", "msgRejectCd", "msgVers", "msgData", "msgLength", "conCurrLoc", "conCurrYrd", "conNoTo", "conNo", "dateTrans", "timeTrans", "msgSeqNo", "dashNo",
+  "originLoc", "originLocIcs", "originTrkId", "destLoc", "destLocIcs", "destTrkId", "conSize", "dateCreate", "timeCreate", "conCurrTrkId", "inZoneFlag",
+  "dateIcsCreate", "timeIcsCreate", "dateMsgCmplt", "timeMsgCmplt", "termMsgCmplt", "userGrpMsgCmplt", "funcMsgCmplt", "dateInsrvRev", "currConNo",
+  "noCarsInd", "pseudoCmpltCd", "dateLastUpd", "timeLastUpd", "termLastUpd"];
 
-function Alert({ msg, ok }: { msg: string; ok?: boolean }) {
-  if (!msg) return null;
-  return <p role={ok ? "status" : "alert"} className={`mt-3 rounded-lg px-3 py-2 ${ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>{msg}</p>;
-}
+/* what the list shows, kept while a child screen is open over it */
+const EMPTY: Criteria = { fromDate: "", fromTime: "", toTime: "", tranCode: "", conNo: "", yard: "", location: "", scanner: "", processed: "" };
+const kept: { c: Criteria; listing: Listing | null; sel: number; listed: boolean } = { c: EMPTY, listing: null, sel: 0, listed: false };
+let optionsOnce: Promise<Options> | null = null;
+const options = () => optionsOnce ??= fetchOptions().catch(e => { optionsOnce = null; throw e; });
 
-function Select({ name, value, items, onChange }: { name: string; value: string; items: string[]; onChange: (v: string) => void }) {
-  return (
-    <label className={label}>{name}
-      <select className={field} value={value} onChange={e => onChange(e.target.value)}>
-        <option value="" />
-        {items.map(i => <option key={i} value={i}>{i}</option>)}
-      </select>
-    </label>);
-}
-
+/** VHCCS04I – MRS Messages Received */
 export function MessagesPage() {
-  const [options, setOptions] = useState<Options | null>(null);
-  const [c, setC] = useState<Criteria>({ fromDate: "", fromTime: "", toTime: "", tranCode: "", conNo: "", yard: "", location: "", scanner: "", processed: "" });
-  const [listing, setListing] = useState<Listing | null>(null);
-  const [chosen, setChosen] = useState<Message | null>(null);
-  const [panelKind, setPanel] = useState<"" | "cars" | "errors" | "print">("");
-  const [error, setError] = useState("");
-  const [done, setDone] = useState("");
+  const app = useApp();
+  const [o, setO] = useState<Options | null>(null);
+  const [c, setC] = useState<Criteria>(kept.c);
+  const [listing, setListing] = useState<Listing | null>(kept.listing);
+  const [sel, setSel] = useState(kept.sel);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { Object.assign(kept, { c, listing, sel }); }, [c, listing, sel]);
+
+  const list = async (crit = c) => {
+    setBusy(true);
+    try { const l = await listMessages(crit); setListing(l); setSel(0); kept.listed = true; if (l.message) app.toast(l.message); }
+    catch (e) { app.toast(text(e), "err"); setListing(null); }
+    finally { setBusy(false); }
+  };
+  // opening: the lists and the proposed date / times (VHCCS04I_INIT); back from a child screen: list again
   useEffect(() => {
-    fetchOptions().then(o => { setOptions(o); setC(x => ({ ...x, fromDate: o.fromDate, fromTime: o.fromTime, toTime: o.toTime })); }).catch(e => setError(text(e)));
-  }, []);
-  const set = (k: keyof Criteria) => (v: string) => setC(x => ({ ...x, [k]: v }));
-  const list = async () => {
-    setError(""); setDone(""); setChosen(null);
-    try { setListing(await listMessages(c)); } catch (e) { setError(text(e)); setListing(null); }
-  };
-  const save = async () => {
-    if (!chosen) return;
-    setError(""); setDone("");
-    try { const r = await saveMessage(chosen); if (r.ok) setDone(r.message); else setError(r.message); } catch (e) { setError(text(e)); }
-  };
-  const win = { ts: chosen ? String(chosen.tsMsgRcvd) : "", from: listing?.compareFrom, to: listing?.compareTo };
+    options().then(x => { setO(x); if (!kept.c.fromDate) setC(v => ({ ...v, fromDate: x.fromDate, fromTime: x.fromTime, toTime: x.toTime })); x.warnings.forEach(w => app.toast(w)); })
+      .catch(e => app.toast(text(e), "err"));
+    if (kept.listed) void list(kept.c);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const yards = o?.yards ?? [], codes = o?.tranCodes ?? [], locs = o?.locations ?? [], scans = (o?.scanners ?? []).map(s => s.id), procs = o?.processedCodes ?? [];
+  const rows = listing?.messages ?? [];
+  const chosen = sel ? rows[sel - 1] : undefined;
+  const win = { ts: chosen ? str(chosen.tsMsgRcvd) : "", from: listing?.compareFrom ?? "", to: listing?.compareTo ?? "" };
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text2: { value: c.fromDate }, Text3: { value: c.fromTime }, Text4: { value: c.toTime }, Text6: { value: c.conNo },
+    Text5: { value: listing ? String(listing.toBeProcessed) : "" }, Text7: { value: listing ? String(listing.threshold) : "" },
+    "Drop-down_List1": { items: yards, selected: [at(yards, c.yard)] },
+    "Drop-down_List2": { items: codes, selected: [at(codes, c.tranCode)] },
+    "Drop-down_List3": { items: locs, selected: [at(locs, c.location)] },
+    "Drop-down_List4": { items: scans, selected: [at(scans, c.scanner)] },
+    "Drop-down_List5": { items: procs, selected: [at(procs, c.processed)] },
+    VAGen_Container_Details1: { rows: rows.map(m => LIST_COLS.map(k => str(m[k]))), selected: [sel] },
+    // Delete: MARIS's VHCCS4B has no clean API (the old screen sent no time stamp to it); it stays off
+    Push_Button3: { enabled: false },
+    Push_Button1: { enabled: !!chosen }, Push_Button2: { enabled: !!chosen },
+  }), [c, listing, sel, yards, codes, locs, scans, procs, rows, chosen]);
+
+  const field: Record<string, keyof Criteria> = { Text2: "fromDate", Text3: "fromTime", Text4: "toTime", Text6: "conNo" };
+  const lists: Record<string, [keyof Criteria, string[]]> = { "Drop-down_List1": ["yard", yards], "Drop-down_List2": ["tranCode", codes], "Drop-down_List3": ["location", locs],
+    "Drop-down_List4": ["scanner", scans], "Drop-down_List5": ["processed", procs] };
+  const open = (key: string, label: string, params: Record<string, unknown>) => app.open({ kind: "screen", key, label, params });
   return (
-    <>
-      <PageHead title="MRS Messages Received" code="VHCCS04I" />
-      <section aria-label="Criteria" className={panel}>
-        {options?.warnings.map(w => <p key={w} className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{w}</p>)}
-        <div className={grid}>
-          <label className={label}>Date<input className={field} value={c.fromDate} onChange={e => set("fromDate")(e.target.value)} /></label>
-          <label className={label}>From Time<input className={field} value={c.fromTime} onChange={e => set("fromTime")(e.target.value)} /></label>
-          <label className={label}>To Time<input className={field} value={c.toTime} onChange={e => set("toTime")(e.target.value)} /></label>
-          <Select name="Msg Type" value={c.tranCode} items={options?.tranCodes ?? []} onChange={set("tranCode")} />
-          <label className={label}>Con Number<input className={field} value={c.conNo} maxLength={4} onChange={e => set("conNo")(e.target.value)} /></label>
-          <Select name="Yrd Loc" value={c.yard} items={options?.yards ?? []} onChange={set("yard")} />
-          <Select name="Curr Loc" value={c.location} items={options?.locations ?? []} onChange={set("location")} />
-          <Select name="Scan Id" value={c.scanner} items={(options?.scanners ?? []).map(s => s.id)} onChange={set("scanner")} />
-          <Select name="ProcesCd" value={c.processed} items={options?.processedCodes ?? []} onChange={set("processed")} />
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" className={primary} onClick={list}>List</button>
-          <button type="button" className={secondary} disabled={!chosen} onClick={save}>Update</button>
-          <button type="button" className={secondary} disabled={!listing} onClick={() => setPanel("cars")}>Msg Rcv Cars</button>
-          <button type="button" className={secondary} disabled={!listing} onClick={() => setPanel("errors")}>Msg Rcv Errs</button>
-          <button type="button" className={secondary} onClick={() => setPanel("print")}>Print</button>
-        </div>
-        <Alert msg={error} />
-        <Alert msg={done} ok />
-        {listing?.message && <p role="status" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{listing.message}</p>}
-      </section>
-
-      {listing && (
-        <section aria-label="Messages" className={panel}>
-          <p className="mb-2 text-sm text-slate-600">Number of Msgs To Be Proc: {listing.toBeProcessed} · Threshold Parm Value: {listing.threshold}</p>
-          <table aria-label="Messages received" className="w-full text-left text-sm">
-            <thead><tr>{["Time Stamp", "Msg Type", "Con", "Yrd", "Loc", "Scan", "Dir", "Proc"].map(h => <th key={h} className="px-2 py-1">{h}</th>)}</tr></thead>
-            <tbody>
-              {listing.messages.map(m => (
-                <tr key={String(m.tsMsgRcvd)} aria-selected={chosen?.tsMsgRcvd === m.tsMsgRcvd} onClick={() => { setChosen({ ...m }); setDone(""); }}
-                  className={`cursor-pointer ${chosen?.tsMsgRcvd === m.tsMsgRcvd ? "bg-bart-50" : ""}`}>
-                  {["tsMsgRcvd", "msgTranCd", "conNo", "conCurrYrd", "conCurrLoc", "scanner", "scanDirection", "msgProcessedCd"].map(k => <td key={k} className="px-2 py-1">{m[k]}</td>)}
-                </tr>))}
-            </tbody>
-          </table>
-        </section>)}
-
-      {chosen && (
-        <section aria-label="Message detail" className={panel}>
-          <div className={grid}>
-            {DETAIL.map(([k, name]) => (
-              <label key={k} className={label}>{name}
-                <input className={field} value={chosen[k] ?? ""} onChange={e => setChosen(x => ({ ...(x ?? {}), [k]: e.target.value }))} />
-              </label>))}
-          </div>
-          <button type="button" className={`${primary} mt-4`} onClick={save}>Save</button>
-        </section>)}
-
-      {panelKind === "cars" && <CarsPanel win={win} />}
-      {panelKind === "errors" && <ErrorsPanel win={win} />}
-      {panelKind === "print" && <PrintPanel c={c} />}
-    </>
+    <BoundScreen code="VHCCS04I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (field[w]) setC(x => ({ ...x, [field[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (w === "VAGen_Container_Details1") setSel(i); else if (lists[w]) setC(x => ({ ...x, [lists[w][0]]: pick(lists[w][1], i) })); }}
+      onPress={w => {
+        if (w === "Push_Button8") return void list();
+        if (w === "Push_Button5") { setC({ ...EMPTY, fromDate: o?.fromDate ?? "", fromTime: o?.fromTime ?? "", toTime: o?.toTime ?? "" }); setListing(null); setSel(0); kept.listed = false; return; }
+        if (w === "Push_Button1" && chosen) return open("egl:VHCCS05I", "Message Detail", { message: chosen, update: true });
+        if (w === "Push_Button2" && chosen) return open("egl:VHCCS05I", "Message Detail", { message: chosen, update: false });
+        if (w === "Push_Button6") return open("egl:VHCCS06I", "Messages Received Cars", { win });
+        if (w === "Push_Button7") return open("egl:VHCCS07I", "Msgs Rcv Errors", { win });
+        if (w === "Push_Button9") return open("egl:Vhccs18i", "Messages Received Hard Copy", { c });
+        if (w === "Push_Button4") return app.back();
+      }} />
   );
 }
 
-function CarsPanel({ win }: { win: { ts?: string; from?: string; to?: string } }) {
+/** VHCCS05I – one message: every field of MRS_MSGS_RCV, Update saves it (VHCCS5C) */
+export function MessageDetailPage() {
+  const app = useApp();
+  const { message } = usePageParams<{ message: Message; update: boolean }>();
+  const [m, setM] = useState<Message>(message ?? {});
+  const [o, setO] = useState<Options | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { options().then(setO).catch(() => { /* lists only */ }); }, []);
+  const yards = o?.yards ?? [], scans = (o?.scanners ?? []).map(s => s.id);
+  const cars = str(m.iCars).padEnd(50);
+  /** Text… -> record attribute, as VHCCS05IConnections binds them to VHCCS05A_ADDUPDT */
+  const F: Record<string, string> = { Text1: "tsMsgRcvd", Text28: "dateIcsCreate", Text29: "timeIcsCreate", Text3: "msgRejectCd", Text6: "dateTrans", Text7: "timeTrans",
+    Text30: "dateMsgCmplt", Text31: "timeMsgCmplt", Text20: "dateCreate", Text21: "timeCreate", Text35: "dateInsrvRev", Text34: "funcMsgCmplt", Text22: "msgProcessedCd",
+    Text9: "conNo", Text11: "conNoTo", Text19: "conSize", Text27: "inZoneFlag", Text26: "iTrainDir", Text23: "conCurrLoc", Text24: "conCurrLocIcs", Text25: "conCurrTrkId",
+    Text33: "userGrpMsgCmplt", Text32: "termMsgCmplt", Text2: "processedByCntrl", Text10: "dashNo", Text12: "dashNoTo", Text8: "msgSeqNo", Text4: "msgVers", Text5: "msgTranCd",
+    Text13: "originLoc", Text15: "originTrkId", Text14: "originLocIcs", Text16: "destLoc", Text17: "destLocIcs", Text18: "destTrkId", Text38: "iSize", Text39: "iCurrLoc",
+    Text40: "iCurrYrd", Text41: "iConTo", Text42: "iConNo", Text44: "noCarsInd", Text45: "currConNo", Text46: "pseudoCmpltCd", Text47: "dateLastUpd", Text48: "termLastUpd",
+    Text49: "timeLastUpd", Text36: "msgLength", "Multi-line_Edit1": "msgData" };
+  const CARS = ["Text43", "Text50", "Text51", "Text52", "Text53", "Text54", "Text55", "Text56", "Text57", "Text58"];   // I-CARS: ten cars of five places
+  const widgets: Record<string, BoundWidget> = {
+    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: str(m[k]) }])),
+    ...Object.fromEntries(CARS.map((w, i) => [w, { value: cars.slice(5 * i, 5 * i + 4).trim() }])),
+    "Drop-down_List1": { items: yards, selected: [at(yards, str(m.conCurrYrd))] },
+    "Drop-down_List2": { items: scans, selected: [at(scans, str(m.scanner ?? m.scannerId))] },
+  };
+  const save = async () => {
+    setBusy(true);
+    try { const r = await saveMessage(m); app.toast(r.message, r.ok ? "ok" : "err"); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  };
+  return (
+    <BoundScreen code="VHCCS05I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setM(x => ({ ...x, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (w === "Drop-down_List1") setM(x => ({ ...x, conCurrYrd: pick(yards, i) })); if (w === "Drop-down_List2") setM(x => ({ ...x, scanner: pick(scans, i) })); }}
+      onPress={w => {
+        if (w === "Push_Button1") return void save();
+        if (w === "Push_Button2") return setM(message ?? {});
+        if (w === "Push_Button3") return app.back();
+      }} />
+  );
+}
+
+type Win = { ts?: string; from?: string; to?: string };
+
+/** VHCCS06I – the cars of the messages listed: change one (VHCCS6C) or delete it (VHCCS6D) */
+export function MessageCarsPage() {
+  const app = useApp();
+  const { win = {} } = usePageParams<{ win: Win }>();
   const [cars, setCars] = useState<Car[]>([]);
-  const [orientations, setOrientations] = useState<string[]>([]);
+  const [orients, setOrients] = useState<string[]>([]);
+  const [sel, setSel] = useState(0);
   const [car, setCar] = useState<Car | null>(null);
-  const [msg, setMsg] = useState<{ text: string; ok: boolean }>({ text: "", ok: true });
-  const load = () => fetchCars(win).then(r => { setCars(r.cars); setOrientations(r.orientations); }).catch(e => setMsg({ text: text(e), ok: false }));
-  useEffect(() => { load(); }, [win.ts, win.from, win.to]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [busy, setBusy] = useState(false);
+  const load = () => fetchCars(win).then(r => { setCars(r.cars); setOrients(r.orientations); setSel(0); setCar(null); }).catch(e => app.toast(text(e), "err"));
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (f: () => Promise<{ ok: boolean; message: string }>) => {
-    try { const r = await f(); setMsg({ text: r.message, ok: r.ok }); if (r.ok) { setCar(null); load(); } } catch (e) { setMsg({ text: text(e), ok: false }); }
+    setBusy(true);
+    try { const r = await f(); app.toast(r.message, r.ok ? "ok" : "err"); if (r.ok) await load(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
-  const set = (k: keyof Car, v: string) => setCar(x => (x ? { ...x, [k]: k === "carOrder" || k === "dashNo" ? Number(v) || 0 : v } : x));
+  const F: Record<string, keyof Car> = { Text2: "timestamp", Text3: "carNo", Text4: "dashNo", Text5: "carOrder", Text6: "orientationDirection", Text7: "conNo", Text8: "dateInService" };
+  const widgets: Record<string, BoundWidget> = {
+    VAGen_Container_Details1: { rows: cars.map(x => [x.timestamp, x.carNo, String(x.dashNo), x.orientation, String(x.carOrder), x.orientationDirection, x.conNo, x.dateInService]), selected: [sel] },
+    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: car ? str(car[k]) : "" }])),
+    "Drop-down_List1": { items: orients, selected: [car ? at(orients, car.orientation) : 0] },
+    Push_Button4: { enabled: !!car }, Push_Button5: { enabled: !!car },
+  };
   return (
-    <section aria-label="Message cars" className={panel}>
-      <table aria-label="Cars" className="w-full text-left text-sm">
-        <thead><tr>{["Car", "Order", "Con", "Dash", "In Service", "Orient", "Dir"].map(h => <th key={h} className="px-2 py-1">{h}</th>)}</tr></thead>
-        <tbody>{cars.map(x => (
-          <tr key={x.timestamp + x.carNo} className="cursor-pointer" onClick={() => setCar({ ...x })}>
-            {[x.carNo, x.carOrder, x.conNo, x.dashNo, x.dateInService, x.orientation, x.orientationDirection].map((v, i) => <td key={i} className="px-2 py-1">{v}</td>)}
-          </tr>))}</tbody>
-      </table>
-      {car && (
-        <div className={`${grid} mt-3`}>
-          <label className={label}>Car No<input className={field} value={car.carNo} onChange={e => set("carNo", e.target.value)} /></label>
-          <label className={label}>Car Order<input className={field} value={car.carOrder} onChange={e => set("carOrder", e.target.value)} /></label>
-          <label className={label}>Con No<input className={field} value={car.conNo} onChange={e => set("conNo", e.target.value)} /></label>
-          <label className={label}>Dash No<input className={field} value={car.dashNo} onChange={e => set("dashNo", e.target.value)} /></label>
-          <label className={label}>Date Insrv Rev<input className={field} value={car.dateInService} onChange={e => set("dateInService", e.target.value)} /></label>
-          <Select name="Orientation" value={car.orientation} items={orientations} onChange={v => set("orientation", v)} />
-          <label className={label}>Orientation Dir<input className={field} value={car.orientationDirection} onChange={e => set("orientationDirection", e.target.value)} /></label>
-          <div className="flex items-end gap-2">
-            <button type="button" className={primary} onClick={() => run(() => saveCar(car))}>Update</button>
-            <button type="button" className={secondary} onClick={() => run(() => deleteCar(car))}>Delete</button>
-          </div>
-        </div>)}
-      <Alert msg={msg.text} ok={msg.ok} />
-    </section>);
+    <BoundScreen code="VHCCS06I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { const k = F[w]; if (k && car) setCar({ ...car, [k]: k === "carOrder" || k === "dashNo" ? Number(v) || 0 : String(v) }); }}
+      onSelect={(w, i) => {
+        if (w === "VAGen_Container_Details1") { setSel(i); setCar(i ? { ...cars[i - 1] } : null); }
+        if (w === "Drop-down_List1" && car) setCar({ ...car, orientation: pick(orients, i) });
+      }}
+      onPress={w => {
+        if (w === "Push_Button4" && car) return void run(() => saveCar(car));
+        if (w === "Push_Button5" && car) return void app.confirm("Are you sure?").then(ok => { if (ok) void run(() => deleteCar(car)); });
+        if (w === "Push_Button3") { setSel(0); setCar(null); return; }
+        if (w === "Push_Button6") return app.open({ kind: "screen", key: "egl:VHCCS07I", label: "Msgs Rcv Errors", params: { win } });
+        if (w === "Push_Button2") return app.back();
+      }} />
+  );
 }
 
-function ErrorsPanel({ win }: { win: { ts?: string; from?: string; to?: string } }) {
+/** VHCCS07I – the errors of the messages listed: change one (VHCCS7C) or delete it (VHCCS7D) */
+export function MessageErrorsPage() {
+  const app = useApp();
+  const { win = {} } = usePageParams<{ win: Win }>();
   const [errors, setErrors] = useState<MessageError[]>([]);
+  const [sel, setSel] = useState(0);
   const [err, setErr] = useState<MessageError | null>(null);
-  const [msg, setMsg] = useState<{ text: string; ok: boolean }>({ text: "", ok: true });
-  const load = () => fetchErrors(win).then(setErrors).catch(e => setMsg({ text: text(e), ok: false }));
-  useEffect(() => { load(); }, [win.ts, win.from, win.to]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [busy, setBusy] = useState(false);
+  const load = () => fetchErrors(win).then(r => { setErrors(r); setSel(0); setErr(null); }).catch(e => app.toast(text(e), "err"));
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (f: () => Promise<{ ok: boolean; message: string }>) => {
-    try { const r = await f(); setMsg({ text: r.message, ok: r.ok }); if (r.ok) { setErr(null); load(); } } catch (e) { setMsg({ text: text(e), ok: false }); }
+    setBusy(true);
+    try { const r = await f(); app.toast(r.message, r.ok ? "ok" : "err"); if (r.ok) await load(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
-  const set = (k: keyof MessageError, v: string) => setErr(x => (x ? { ...x, [k]: k === "count" ? Number(v) || 0 : v } : x));
+  const F: Record<string, keyof MessageError> = { Text1: "timestamp", Text2: "count", Text3: "function", Text4: "type", Text5: "fieldName", Text6: "description" };
+  const widgets: Record<string, BoundWidget> = {
+    VAGen_Container_Details1: { rows: errors.map(x => [x.timestamp, String(x.count), x.function, x.type, x.fieldName, x.description]), selected: [sel] },
+    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: err ? str(err[k]) : "" }])),
+    Push_Button2: { enabled: !!err }, Push_Button3: { enabled: !!err },
+  };
   return (
-    <section aria-label="Message errors" className={panel}>
-      <table aria-label="Errors" className="w-full text-left text-sm">
-        <thead><tr>{["Time Stamp", "Cnt", "Function", "Type", "Field", "Description"].map(h => <th key={h} className="px-2 py-1">{h}</th>)}</tr></thead>
-        <tbody>{errors.map(x => (
-          <tr key={x.timestamp + x.fieldName} className="cursor-pointer" onClick={() => setErr({ ...x })}>
-            {[x.timestamp, x.count, x.function, x.type, x.fieldName, x.description].map((v, i) => <td key={i} className="px-2 py-1">{v}</td>)}
-          </tr>))}</tbody>
-      </table>
-      {err && (
-        <div className={`${grid} mt-3`}>
-          <label className={label}>Count Errs<input className={field} value={err.count} onChange={e => set("count", e.target.value)} /></label>
-          <label className={label}>Maris Func<input className={field} value={err.function} onChange={e => set("function", e.target.value)} /></label>
-          <label className={label}>Err Type<input className={field} value={err.type} onChange={e => set("type", e.target.value)} /></label>
-          <label className={label}>Field Name<input className={field} value={err.fieldName} onChange={e => set("fieldName", e.target.value)} /></label>
-          <label className={label}>Err Desc<input className={field} value={err.description} onChange={e => set("description", e.target.value)} /></label>
-          <div className="flex items-end gap-2">
-            <button type="button" className={primary} onClick={() => run(() => saveError(err))}>Update</button>
-            <button type="button" className={secondary} onClick={() => run(() => deleteError(err))}>Delete</button>
-          </div>
-        </div>)}
-      <Alert msg={msg.text} ok={msg.ok} />
-    </section>);
+    <BoundScreen code="VHCCS07I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { const k = F[w]; if (k && err) setErr({ ...err, [k]: k === "count" ? Number(v) || 0 : String(v) }); }}
+      onSelect={(w, i) => { if (w === "VAGen_Container_Details1") { setSel(i); setErr(i ? { ...errors[i - 1] } : null); } }}
+      onPress={w => {
+        if (w === "Push_Button2" && err) return void run(() => saveError(err));
+        if (w === "Push_Button3" && err) return void app.confirm("Are you sure?").then(ok => { if (ok) void run(() => deleteError(err)); });
+        if (w === "Push_Button4") { setSel(0); setErr(null); return; }
+        if (w === "Push_Button5") return app.back();
+      }} />
+  );
 }
 
-function PrintPanel({ c }: { c: Criteria }) {
+/** Vhccs18i – hard copy of the messages for the criteria of the list (VHCCSHA) */
+export function MessagesPrintPage() {
+  const app = useApp();
+  const { c: from = EMPTY } = usePageParams<{ c: Criteria }>();
+  const [c, setC] = useState<Criteria>(from);
   const [o, setO] = useState<PrintOptions | null>(null);
-  const [printer, setPrinter] = useState("");
+  const [printer, setPrinter] = useState(0);
   const [sort, setSort] = useState(1);
-  const [msg, setMsg] = useState<{ text: string; ok: boolean }>({ text: "", ok: true });
-  useEffect(() => { fetchPrintOptions().then(setO).catch(e => setMsg({ text: text(e), ok: false })); }, []);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { fetchPrintOptions().then(setO).catch(e => app.toast(text(e), "err")); }, [app]);
+  const codes = o?.tranCodes ?? [], yards = o?.yards ?? [], locs = o?.locations ?? [], scans = o?.scanners ?? [], procs = o?.processedCodes ?? [];
+  const lists: Record<string, [keyof Criteria, string[]]> = { "Drop-down_List1": ["tranCode", codes], "Drop-down_List2": ["yard", yards], "Drop-down_List3": ["location", locs],
+    "Drop-down_List4": ["scanner", scans], "Drop-down_List5": ["processed", procs] };
+  const field: Record<string, keyof Criteria> = { Text1: "fromDate", Text2: "fromTime", Text3: "toTime", Text4: "conNo" };
+  const widgets: Record<string, BoundWidget> = {
+    ...Object.fromEntries(Object.entries(field).map(([w, k]) => [w, { value: c[k] }])),
+    ...Object.fromEntries(Object.entries(lists).map(([w, [k, items]]) => [w, { items, selected: [at(items, c[k])] }])),
+    VAGen_Container_Details1: { rows: (o?.printers ?? []).map(p => [p.name, p.vtam]), selected: [printer] },
+    Radio_Button_Set1: { items: o?.sorts, selected: [sort] },
+    Push_Button1: { enabled: printer > 0 },
+  };
   const print = async () => {
+    const p = o?.printers[printer - 1]; if (!p) return;
+    setBusy(true);
     try {
-      await printMessages({ printer, fromDate: c.fromDate, fromTime: c.fromTime, toTime: c.toTime, tranCode: c.tranCode, conNo: c.conNo, yard: c.yard,
+      await printMessages({ printer: p.vtam, fromDate: c.fromDate, fromTime: c.fromTime, toTime: c.toTime, tranCode: c.tranCode, conNo: c.conNo, yard: c.yard,
         location: c.location, scanner: c.scanner, sort });
-      setMsg({ text: "Hard copy sent to " + printer + ".", ok: true });
-    } catch (e) { setMsg({ text: text(e), ok: false }); }
+      await app.info("Job is submitted, please go to your printer and pick up your report", "Information Message");
+    } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
   return (
-    <section aria-label="Hard copy" className={panel}>
-      <div className={grid}>
-        <label className={label}>Printer
-          <select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-            <option value="" />
-            {o?.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.name} ({p.vtam})</option>)}
-          </select>
-        </label>
-        <fieldset className="flex items-end gap-3">
-          {o?.sorts.map((s, i) => (
-            <label key={s} className="flex items-center gap-1 text-sm"><input type="radio" name="sort" checked={sort === i + 1} onChange={() => setSort(i + 1)} />{s}</label>))}
-        </fieldset>
-        <div className="flex items-end"><button type="button" className={primary} disabled={!printer} onClick={print}>Hard Copy</button></div>
-      </div>
-      <Alert msg={msg.text} ok={msg.ok} />
-    </section>);
+    <BoundScreen code="Vhccs18i" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (field[w]) setC(x => ({ ...x, [field[w]]: String(v) })); }}
+      onSelect={(w, i) => {
+        if (w === "VAGen_Container_Details1") setPrinter(i);
+        else if (w === "Radio_Button_Set1") setSort(i);
+        else if (lists[w]) setC(x => ({ ...x, [lists[w][0]]: pick(lists[w][1], i) }));
+      }}
+      onPress={w => {
+        if (w === "Push_Button1") return void print();
+        if (w === "Push_Button3") { setC(EMPTY); setPrinter(0); return; }
+        if (w === "Push_Button2") return app.back();
+      }} />
+  );
 }

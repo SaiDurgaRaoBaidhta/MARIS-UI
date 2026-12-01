@@ -1,126 +1,186 @@
-/* Secondary repair, read-only screens: stock inquiry (old VHSR05I) with the job history (VHSR10I), job status (VHSR11I),
- * reprint job form (VHSR15I). */
+/* Secondary repair inquiries on the clean API (/api/v1/secondary-repair), drawn as the old screens: VHSR05I inquiry stock
+ * (a job of its list opens the job history, VHSR10I), VHSR11I status job, VHSR15I reprint job form. Each page is the old
+ * screen's layout (BoundScreen) with its widgets bound by their EGL names, as the old VHSRxxIConnections bound them
+ * (tools/egl-connections.mjs VHSR05I …). */
 import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
-import { jobHistory, openJob, reprint, reprintOptions, stockInquiry, stockOptions, subJob, type Code, type Job, type Printer, type StockInquiry, type SubJobDetails } from "./api";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { jobHistory, openJob, reprint, reprintOptions, stockInquiry, stockOptions, subJob, type Code, type Job, type Printer, type StockInquiry, type SubJob,
+  type SubJobDetails } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const card = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const errText = (e: unknown) => e instanceof Error ? e.message : String(e);
-const Alert = ({ text }: { text: string }) => text ? <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{text}</p> : null;
-const Note = ({ text }: { text?: string | null }) => text ? <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{text}</p> : null;
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const s = (v: unknown) => v == null ? "" : String(v);
+const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
+const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
 
-function Table({ name, head, rows }: { name: string; head: string[]; rows: React.ReactNode[][] }) {
-  return <div className="mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-    <table aria-label={name} className="w-full border-collapse text-[13px]">
-      <thead><tr>{head.map(h => <th key={h} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]">{h}</th>)}</tr></thead>
-      <tbody>{rows.map((r, i) => <tr key={i} className="even:bg-slate-50 dark:even:bg-[#0f2032]">{r.map((c, j) => <td key={j} className="px-2 py-1">{c}</td>)}</tr>)}</tbody>
-    </table></div>;
+/* ---- VHSR05I: inquiry stock ------------------------------------------------------------------------------------------- */
+type Crit = { stockNo: string; serialNo: string; status: string; longTermStorage: string };
+const NO_CRIT: Crit = { stockNo: "", serialNo: "", status: "", longTermStorage: "" };
+/* the list, kept while the job history is open over it */
+const kept05: { c: Crit; result: StockInquiry | null; sel: number } = { c: NO_CRIT, result: null, sel: 0 };
+
+/** VHSR05I – opening loads the sub job statuses (VHSR05C); List runs VHSR05IS-LIST (VHSR05B, VHSR05A); a job of the list opens its
+ * history (VHSR05IS-HISTORY -> VHSR10I) */
+export function StockInquiryPage() {
+  const app = useApp();
+  const [statuses, setStatuses] = useState<Code[]>([]), [storage, setStorage] = useState<string[]>([]);
+  const [c, setC] = useState<Crit>(kept05.c);
+  const [result, setResult] = useState<StockInquiry | null>(kept05.result);
+  const [sel, setSel] = useState(kept05.sel);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { Object.assign(kept05, { c, result, sel }); }, [c, result, sel]);
+  useEffect(() => { stockOptions().then(o => { setStatuses(o.statuses); setStorage(o.longTermStorage); }).catch(e => app.toast(text(e), "err")); }, [app]);
+  const list = async () => {
+    setBusy(true); setSel(0);
+    try { const r = await stockInquiry(c); setResult(r); if (r.message) app.toast(r.message); if (r.note) app.toast(r.note); }
+    catch (e) { setResult(null); app.toast(text(e), "err"); }
+    finally { setBusy(false); }
+  };
+  const codes = statuses.map(x => x.code);
+  const jobs = result?.jobs ?? [];
+  const widgets: Record<string, BoundWidget> = {
+    txtstockno: { value: c.stockNo }, txtserno: { value: c.serialNo },
+    Combo_Box1: { items: codes, selected: [at(codes, c.status)] },
+    Cmblongtermstorage: { items: storage, selected: [at(storage, c.longTermStorage)] },
+    txtRecfound: { value: result ? s(result.count) : "" }, txtTotqty: { value: result ? s(result.totalQuantityIn) : "" },
+    txtDescription: { value: result?.description ?? "" },
+    Stock_Container: { rows: jobs.map(j => [j.job, s(j.doc), j.serialNo, s(j.quantityIn), j.from, j.workType, j.dateIn, j.carOrEquipment, j.area, j.status, j.dateOut]),
+      selected: [sel] },
+    pbList: { enabled: !busy },
+    // Detail Report / Summary Report (VHSR05IS-DETAIL / -SUMMARY): no clean API yet
+    PbPrint: { enabled: false }, Push_Button1: { enabled: false },
+  };
+  return (
+    <BoundScreen code="VHSR05I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "txtstockno") setC(x => ({ ...x, stockNo: String(v).toUpperCase() })); if (w === "txtserno") setC(x => ({ ...x, serialNo: String(v) })); }}
+      onSelect={(w, i) => {
+        if (w === "Combo_Box1") setC(x => ({ ...x, status: pick(codes, i) }));
+        if (w === "Cmblongtermstorage") setC(x => ({ ...x, longTermStorage: pick(storage, i) }));
+        if (w === "Stock_Container") {
+          setSel(i);
+          const j = jobs[i - 1];
+          if (j) app.open({ kind: "screen", key: "egl:VHSR10I", label: "History Job", params: { jobNo: j.job } });
+        }
+      }}
+      onPress={w => {
+        if (w === "pbList") return void list();
+        if (w === "pbClear") { setC(NO_CRIT); setResult(null); setSel(0); return; }
+        if (w === "pbReturn") { Object.assign(kept05, { c: NO_CRIT, result: null, sel: 0 }); return app.back(); }
+      }} />
+  );
 }
 
-/** a job: its header, its sub jobs, and one sub job's narratives, repairs and labor, with Previous / Next */
-function JobView({ job }: { job: Job }) {
+/* ---- a job's sub jobs, one at a time (VHSR10I, VHSR11I) ------------------------------------------------------------------ */
+const subJobRow = (x: SubJob) => [s(x.doc), x.status, x.workType, x.dateIn, x.area, s(x.quantityIn), x.stockNo, x.serialNo, x.faultCode, x.dateOut,
+  s(x.diagnosticWorkType), s(x.quantityOut), s(x.quantityScrapped), s(x.qaInspector), s(x.longTermStorage), s(x.dateToVendor), s(x.vendor), s(x.warrantyTime)];
+
+function useSubJobs(job: Job | null) {
+  const app = useApp();
   const [index, setIndex] = useState(0);
   const [details, setDetails] = useState<SubJobDetails | null>(null);
-  const [error, setError] = useState("");
-  const current = job.subJobs[index];
+  const current = job?.subJobs[index];
+  useEffect(() => { setIndex(0); }, [job]);
   useEffect(() => {
-    if (!current) return;
     setDetails(null);
-    subJob(job.job, current.doc).then(setDetails).catch(e => setError(errText(e)));
-  }, [job.job, current]);
-  return <section aria-label={`Job ${job.job}`} className="mx-2 mb-6">
-    <p className="mb-2 text-sm text-slate-600 dark:text-[#c9d6e4]">Job {job.job} · {job.status} · car {job.car} · {job.count} sub jobs ({job.openDocs} open)</p>
-    {current && <>
-      <div className="mb-2 flex items-center gap-2">
-        <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={index === 0} onClick={() => setIndex(i => i - 1)}>Previous</button>
-        <span className="text-sm">Sub job {index + 1} of {job.count} · doc {current.doc} · {current.stockNo} · {current.serialNo} · {current.status}</span>
-        <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={index >= job.count - 1} onClick={() => setIndex(i => i + 1)}>Next</button>
-      </div>
-      <Alert text={error} />
-      {details && <>
-        {details.narrative.length > 0 && <div className="mb-3"><h3 className="font-semibold">Narrative</h3>{details.narrative.map((n, i) => <p key={i}>{n}</p>)}</div>}
-        {details.repairNarrative.length > 0 && <div className="mb-3"><h3 className="font-semibold">Repair narrative</h3>{details.repairNarrative.map((n, i) => <p key={i}>{n}</p>)}</div>}
-        {details.repairs.length > 0 && <Table name="Repairs" head={["Doc", "Component", "Fault", "Count", "Ser No", "Stock No"]}
-          rows={details.repairs.map(r => [r.doc, r.component, r.faultCode, r.count, r.serialNo, r.stockNo])} />}
-        {details.labor.length > 0 && <Table name="Labor" head={["Doc", "Date", "Employee", "Position", "Hours", "Shift", "Function", "Work order"]}
-          rows={details.labor.map(l => [l.doc, l.date, l.employee, l.position, l.hours, l.shift, l.workFunction, l.workOrder])} />}
-      </>}
-    </>}
-  </section>;
+    if (job && current) subJob(job.job, current.doc).then(setDetails).catch(e => app.toast(text(e), "err"));
+  }, [job, current, app]);
+  const move = (d: number) => setIndex(i => Math.min(Math.max(0, i + d), Math.max(0, (job?.subJobs.length ?? 1) - 1)));
+  return { index, setIndex, details, move, count: job?.subJobs.length ?? 0 };
 }
 
-export function StockInquiryPage() {
-  const [statuses, setStatuses] = useState<Code[]>([]), [storage, setStorage] = useState<string[]>([]);
-  const [c, setC] = useState({ stockNo: "", serialNo: "", status: "", longTermStorage: "" });
-  const [result, setResult] = useState<StockInquiry | null>(null), [history, setHistory] = useState<Job | null>(null);
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  useEffect(() => { stockOptions().then(o => { setStatuses(o.statuses); setStorage(o.longTermStorage); }).catch(e => setError(errText(e))); }, []);
-  const run = async (f: () => Promise<void>) => { setBusy(true); setError(""); try { await f(); } catch (e) { setError(errText(e)); } finally { setBusy(false); } };
-  return <>
-    <PageHead title="Secondary Repair – Inquiry Stock" code="VHSR05I" />
-    <section aria-label="Criteria" className={card}>
-      <div className="flex flex-wrap items-end gap-4">
-        <label className={label}>Stock No<input className={`${field} uppercase`} maxLength={9} value={c.stockNo} onChange={e => setC({ ...c, stockNo: e.target.value.toUpperCase() })} /></label>
-        <label className={label}>Ser No<input className={field} maxLength={12} value={c.serialNo} onChange={e => setC({ ...c, serialNo: e.target.value })} /></label>
-        <label className={label}>Sub job status<select className={field} value={c.status} onChange={e => setC({ ...c, status: e.target.value })}>
-          <option value="">Any</option>{statuses.map(s => <option key={s.code} value={s.code}>{s.code} – {s.description}</option>)}</select></label>
-        <label className={label}>Long term storage<select className={field} value={c.longTermStorage} onChange={e => setC({ ...c, longTermStorage: e.target.value })}>
-          <option value="">Any</option>{storage.map(s => <option key={s}>{s}</option>)}</select></label>
-        <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={() => run(async () => { setHistory(null); setResult(await stockInquiry(c)); })}>List</button>
-        <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={() => { setC({ stockNo: "", serialNo: "", status: "", longTermStorage: "" }); setResult(null); setHistory(null); setError(""); }}>Clear</button>
-      </div>
-      <Alert text={error} /><Note text={result?.message} /><Note text={result?.note} />
-    </section>
-    {result && result.count > 0 && <section className="mx-2">
-      <p className="mb-2 text-sm"><strong>{result.description}</strong> · {result.count} jobs · {result.totalQuantityIn} in</p>
-      <Table name="Jobs" head={["Job No", "Doc", "Ser No", "Qty In", "From", "Type", "Date In", "EQ/Car", "Area", "Stat", "Date Out"]}
-        rows={result.jobs.map(j => [<button key="j" type="button" className="text-bart-600 underline" onClick={() => run(async () => setHistory(await jobHistory(j.job)))}>{j.job}</button>,
-          j.doc, j.serialNo, j.quantityIn, j.from, j.workType, j.dateIn, j.carOrEquipment, j.area, j.status, j.dateOut])} />
-    </section>}
-    {history && <JobView job={history} />}
-  </>;
+/** VHSR10I – a job's history (VHSR10IS-RET-SUB: VHSR11A), each sub job's comments, repairs and labor (VHSR10IS-PRV-NXT: VHSRJNX,
+ * VHSRJRN, VHSR09A, VHSR10A) with Prv / Nxt */
+export function JobHistoryPage() {
+  const app = useApp();
+  const { jobNo = "" } = usePageParams<{ jobNo: string }>();
+  const [job, setJob] = useState<Job | null>(null);
+  useEffect(() => { if (jobNo) jobHistory(jobNo).then(setJob).catch(e => app.toast(text(e), "err")); }, [jobNo, app]);
+  const sj = useSubJobs(job);
+  const d = sj.details;
+  const widgets: Record<string, BoundWidget> = {
+    txtJobNo: { value: job?.job ?? jobNo }, txtDeptCd: { value: job?.dept ?? "" }, txtLoc: { value: job?.car ?? "" }, txtJobStat: { value: job?.status ?? "" },
+    txtEquipType: { value: job?.equipmentType ?? "" }, txtEquipLoc: { value: job?.equipmentLocation ?? "" }, txtEquipId: { value: job?.equipmentId ?? "" },
+    txtIncdNo: { value: job?.incident ?? "" }, txtPrtCtlNo: { value: job?.printControlNo ?? "" },
+    cntSubJobDetails: { rows: (job?.subJobs ?? []).map(subJobRow), selected: [job?.subJobs.length ? sj.index + 1 : 0] },
+    cntJobNarr: { rows: (d?.narrative ?? []).map(n => [n]), selected: [0] },
+    cntReprNarr: { rows: (d?.repairNarrative ?? []).map(n => [n]), selected: [0] },
+    cntRepairDetails: { rows: (d?.repairs ?? []).map(r => [s(r.doc), r.stockNo, r.component, r.faultCode, r.serialNo, s(r.count)]), selected: [0] },
+    cntCmpntDetails1: { rows: (d?.labor ?? []).map(l => [l.date, l.shift, s(l.hours), l.employee, s(l.workElement), l.position,
+      [l.workOrder, l.workFunction].filter(Boolean).join("-")]), selected: [0] },
+    pbtIncdprev: { enabled: sj.index > 0 }, pbtIncdnext: { enabled: sj.index < sj.count - 1 },
+  };
+  return (
+    <BoundScreen code="VHSR10I" widgets={widgets}
+      onSelect={(w, i) => { if (w === "cntSubJobDetails" && i > 0) sj.setIndex(i - 1); }}
+      onPress={w => {
+        if (w === "pbtIncdprev") return sj.move(-1);
+        if (w === "pbtIncdnext") return sj.move(1);
+        if (w === "pbtReturn") return app.back();
+      }} />
+  );
 }
 
+/** VHSR11I – an open job (VHSR11IS-LIST: VHSR11A) and its sub jobs; Prv / Nxt walk the sub jobs' comments (VHSRJNX) */
 export function JobStatusPage() {
-  const [jobNo, setJobNo] = useState(""), [job, setJob] = useState<Job | null>(null);
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const list = async () => { setBusy(true); setError(""); setJob(null); try { setJob(await openJob(jobNo)); } catch (e) { setError(errText(e)); } finally { setBusy(false); } };
-  return <>
-    <PageHead title="Secondary Repair – Status Job" code="VHSR11I" />
-    <section aria-label="Criteria" className={card}>
-      <form className="flex flex-wrap items-end gap-4" onSubmit={e => { e.preventDefault(); list(); }}>
-        <label className={label}>Job No<input className={`${field} uppercase`} maxLength={6} value={jobNo} onChange={e => setJobNo(e.target.value.toUpperCase())} /></label>
-        <button type="submit" className={`${button} bg-bart-600 text-white`} disabled={busy}>List</button>
-        <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={() => { setJobNo(""); setJob(null); setError(""); }}>Clear</button>
-      </form>
-      <Alert text={error} />
-    </section>
-    {job && <JobView job={job} />}
-  </>;
+  const app = useApp();
+  const [jobNo, setJobNo] = useState("");
+  const [job, setJob] = useState<Job | null>(null);
+  const [busy, setBusy] = useState(false);
+  const sj = useSubJobs(job);
+  const list = async () => {
+    setBusy(true); setJob(null);
+    try { setJob(await openJob(jobNo.trim())); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  };
+  const widgets: Record<string, BoundWidget> = {
+    txtJobNo: { value: jobNo }, txtCarno: { value: job?.car ?? "" }, txtDeptCd: { value: job?.dept ?? "" }, txtEquipType: { value: job?.equipmentType ?? "" },
+    txtEquipLoc: { value: job?.equipmentLocation ?? "" }, txtEquipId: { value: job?.equipmentId ?? "" }, txtIncdNo: { value: job?.incident ?? "" },
+    txtJobStat: { value: job?.status ?? "" }, txtPrtCtlNo: { value: job?.printControlNo ?? "" },
+    txtTotalSubJobs: { value: job ? s(job.count) : "" }, txtOpenSubDocs: { value: job ? s(job.openDocs) : "" },
+    cntIncdreprdet: { rows: (job?.subJobs ?? []).map(subJobRow), selected: [job?.subJobs.length ? sj.index + 1 : 0] },
+    cntIncdNarr: { rows: (sj.details?.narrative ?? []).map(n => [n]), selected: [0] },
+    pbtPrv: { enabled: sj.index > 0 }, pbtNxt: { enabled: sj.index < sj.count - 1 },
+    pbtPrint: { enabled: false },     // VHSR11IS-PRINT: no clean API yet
+  };
+  return (
+    <BoundScreen code="VHSR11I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "txtJobNo") setJobNo(String(v).toUpperCase()); }}
+      onSelect={(w, i) => { if (w === "cntIncdreprdet" && i > 0) sj.setIndex(i - 1); }}
+      onPress={w => {
+        if (w === "pbtList") return void list();
+        if (w === "pbtPrv") return sj.move(-1);
+        if (w === "pbtNxt") return sj.move(1);
+        if (w === "pbtClear") { setJobNo(""); setJob(null); return; }
+        if (w === "pbtReturn") return app.back();
+      }} />
+  );
 }
 
+/** VHSR15I – opening lists the printers (VHSR15C); a printer chosen opens Print, which validates the job (VHSR15A) and prints (VHSR15B) */
 export function ReprintPage() {
   const app = useApp();
-  const [printers, setPrinters] = useState<Printer[]>([]), [printer, setPrinter] = useState("");
+  const [printers, setPrinters] = useState<Printer[]>([]);
+  const [printer, setPrinter] = useState(0);
   const [jobNo, setJobNo] = useState(""), [doc, setDoc] = useState("1");
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  useEffect(() => { reprintOptions().then(o => { setPrinters(o.printers); setPrinter(p => p || o.defaultPrinter || ""); }).catch(e => setError(errText(e))); }, []);
-  const print = async () => { setBusy(true); setError(""); try { app.toast((await reprint(jobNo, Number(doc) || 1, printer)).message, "ok"); } catch (e) { setError(errText(e)); } finally { setBusy(false); } };
-  return <>
-    <PageHead title="Secondary Repair – Reprint Job Form" code="VHSR15I" />
-    <section aria-label="Reprint" className={card}>
-      <div className="flex flex-wrap items-end gap-4">
-        <label className={label}>Job No<input className={`${field} uppercase`} maxLength={6} value={jobNo} onChange={e => setJobNo(e.target.value.toUpperCase())} /></label>
-        <label className={label}>Doc No<input className={`${field} w-20`} inputMode="numeric" maxLength={2} value={doc} onChange={e => setDoc(e.target.value)} /></label>
-        <label className={label}>Printer<select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-          <option value="">Choose a printer</option>{printers.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}</select></label>
-        <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !printer} onClick={print}>Print</button>
-      </div>
-      <Alert text={error} />
-    </section>
-  </>;
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { reprintOptions().then(o => setPrinters(o.printers)).catch(e => app.toast(text(e), "err")); }, [app]);
+  const print = async () => {
+    const p = printers[printer - 1]; if (!p) return;
+    setBusy(true);
+    try { app.toast((await reprint(jobNo.trim(), Number(doc) || 1, p.vtam)).message, "ok"); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  };
+  const widgets: Record<string, BoundWidget> = {
+    ReprintJobNo: { value: jobNo }, txtDocNo: { value: doc },
+    Container_Details1: { rows: printers.map(p => [p.description, p.vtam]), selected: [printer] },
+    ReprintPrintButton: { enabled: printer > 0 && !busy },
+  };
+  return (
+    <BoundScreen code="VHSR15I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "ReprintJobNo") setJobNo(String(v).toUpperCase()); if (w === "txtDocNo") setDoc(String(v)); }}
+      onSelect={(w, i) => { if (w === "Container_Details1") setPrinter(i); }}
+      onPress={w => {
+        if (w === "ReprintPrintButton") return void print();
+        if (w === "ReprintClearButton") { setJobNo(""); setDoc("1"); setPrinter(0); return; }
+        if (w === "ReprintReturnButton") return app.back();
+      }} />
+  );
 }

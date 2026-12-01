@@ -6,6 +6,24 @@
  * instead of the viewer's yard store; car statuses are the real ones (no demo statuses); cars are not moved locally. */
 import * as THREE from "three";
 
+/* Richmond shop: its laid tracks (the reference page defines this table next to its map data; the 2D drawing and the 3D both use it) */
+const RY_LAY_TBL = [
+            [/^M6,251\.5 L766,251\.5$/, ["M48,251.5 L790,251.5"]],                                             // S-2 row: starts after the RR-3 row above it, as on the MARIS screen
+            [/^M42,251\.5 C62,251\.5 78,255 84,264/, ["M64,251.5 C72,251.5 80,256 84,264 C89,272 90,284 91,300 C92,325 94,350 99,367 C103,381 115,391 134,391 L142,391"]],   // BP-0A curve, from the S-2 row's start                                              // S-2 row, through the junction
+            [/^M644\.5,309 L766,309$/, ["M644.5,309 L790,309"]],                                               // the row below (309)
+            [/^M690,251\.5 L700,251\.5 C712,251\.5 722,246/, ["M734,251.5 C743,251.5 747,244 751,238 C756,230.5 762,222.5 774,222.5", "M774,222.5 L790,222.5"]],   // up branch: leaves after the down branch
+            [/^M690,251\.5 L700,251\.5 C712,251\.5 722,257/, ["M716,251.5 C724,251.5 729,258 734,264 C739,270 743,274 750,274", "M750,274 L790,274"]],          // down branch
+            [/^M690,251\.5 L698,251\.5 C706/, ["M700.2,255 C699.6,260 697,268 695,278 L688.5,309 L685,322 C683.5,328 680,332.4 672,332.4"]],   // ...and on across the 309 row into RR-03: one line, a crossing (as the original)
+            [/^M289\.5,332\.4 L683\.5,332\.4 C697\.5/, ["M289.5,332.4 L683.5,332.4"]],                                                                  // RR-03 ends at its last box: the crossover above meets it, it does not curve up to the 309 row                                              // steep crossover S-2 -> 309 row, once
+            [/^M744,309 L736,309 C727/, []],                                                                   // the same crossover drawn again
+            [/^M261\.5,224\.9 C277\.5,224\.9 281\.5,195\.6/, ["M271,224.9 C287,224.9 291,195.6 307,195.6 L749.5,195.2"]],   // S3-BP: the climb to the WT row leaves after the S3-BP box, as the original draws it
+            [/^M265\.5,251\.9 C279\.5,251\.9 283\.5,223\.9/, ["M284,251.9 C302,251.9 314,223.9 334,223.9"]],                   // the S-2 -> S-3 link: leaves S-2 first...
+            [/^M289\.5,251\.3 C307\.5,251\.3 313\.5,283\.9/, ["M300,251.3 C315,251.3 320,283.9 337,283.9 L677.5,284.4"]],   // ...then the S-2 -> S-1 link a little further on (as on the MARIS screen)
+            [/^M229\.5,251\.4 C237\.5/, ["M248,258 L271.1,322.9 C275.1,329.9 282.3,332.7 291.3,332.7"]],
+            [/^M183\.5,223\.3 C197\.5/, ["M183.5,223.3 C208,223.3 234,238 242,247 C246,252 247,255 248,258"]],
+            [/^M232,310\.5 L244,310\.5 C254/, ["M227,322 L265,322 C270,322 276,332.4 287,332.4"]],
+];
+
 export function createM3D(env) {
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const Z = () => 1;
@@ -307,7 +325,7 @@ export function createM3D(env) {
         el.className = el.className.replace(/\bc-\w+\b/g, "").trim();
         if (!r) { el.textContent = el.dataset.dash ? "-" : ""; delete el.dataset.st; delete el.dataset.pm; return; }
         el.textContent = r[0]; el.dataset.st = r[3]; el.dataset.pm = r[4] ? "1" : "0";
-        if (/^(DP|PB)$/.test(el.dataset.yard)) { el.classList.add(r[3] === "USABLE" ? "c-USE" : /^(GO|HIGH|HPM)$/.test(r[3]) ? (r[4] || r[3] !== "GO" ? "c-HPM" : "c-GO") : "c-NOGO"); return; }   // round 39: by status
+        if (/^(DP|PB)$/.test(el.dataset.yard) && !cv.classList.contains("map-exact")) { el.classList.add(r[3] === "USABLE" ? "c-USE" : /^(GO|HIGH|HPM)$/.test(r[3]) ? (r[4] || r[3] !== "GO" ? "c-HPM" : "c-GO") : "c-NOGO"); return; }   // round 39: by status
         el.classList.add("c-" + (/^(HY|CY|DY|RY)$/.test(r[1]) ? r[1] : "XX"));
       });
     }
@@ -499,6 +517,13 @@ export function createM3D(env) {
       return _eng;
     }
     let _slot = null;
+    function dashSlotTex() {                                   // an empty position showing "-", as the Millbrae 2D map draws it
+      const cv = document.createElement("canvas"); cv.width = 64; cv.height = 64; const g = cv.getContext("2d");
+      g.fillStyle = "rgba(238,240,243,.98)"; g.fillRect(3, 3, 58, 58);
+      g.strokeStyle = "rgba(72,84,100,.7)"; g.lineWidth = 5; g.strokeRect(3, 3, 58, 58);
+      g.fillStyle = "#1d2b3a"; g.fillRect(22, 30, 20, 5);
+      const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
+    }
     function slotTex() {
       if (_slot) return _slot;
       const cv = document.createElement("canvas"); cv.width = 128; cv.height = 64; const g = cv.getContext("2d");
@@ -545,13 +570,13 @@ export function createM3D(env) {
         Sx.quad([ax + nx * (hw + fl), y0, az + nz * (hw + fl)], [bx + nx * (hw + fl), y0, bz + nz * (hw + fl)], [bx + nx * hw, y, bz + nz * hw], [ax + nx * hw, y, az + nz * hw], [nx * h / k, fl / k, nz * h / k]);
         Sx.quad([ax - nx * hw, y, az - nz * hw], [bx - nx * hw, y, bz - nz * hw], [bx - nx * (hw + fl), y0, bz - nz * (hw + fl)], [ax - nx * (hw + fl), y0, az - nz * (hw + fl)], [-nx * h / k, fl / k, -nz * h / k]);
       }
+      if (Sx.noEnds) return;                                // track ends stop clean: no sloped end block
       [[pts[0], un(pts[1], pts[0])], [pts[n - 1], un(pts[n - 2], pts[n - 1])]].forEach(([[x, z], [ux, uz]]) => {   // u points out of the track
         const nx = -uz, nz = ux, r = fl * 1.6, h = y - y0, k = Math.hypot(h, r) || 1;
         const t1 = [x + nx * hw, y, z + nz * hw], t2 = [x - nx * hw, y, z - nz * hw];
         const b1 = [x + ux * r + nx * (hw + fl * .6), y0, z + uz * r + nz * (hw + fl * .6)], b2 = [x + ux * r - nx * (hw + fl * .6), y0, z + uz * r - nz * (hw + fl * .6)];
         const s1 = [x + nx * (hw + fl), y0, z + nz * (hw + fl)], s2 = [x - nx * (hw + fl), y0, z - nz * (hw + fl)];
-        Sx.quad(t1, t2, b2, b1, [ux * h / k, r / k, uz * h / k]);                           // the ramp
-        Sx.quad(t1, b1, s1, s1, [nx, .6, nz]); Sx.quad(t2, s2, b2, b2, [-nx, .6, -nz]);       // the rounded corners
+        // the track simply ends: no closing ramp (it showed as a grey bar across every track end)
       });
     }
     /* round the corners of a polyline: each bend becomes a short curve of radius up to rmax */
@@ -609,6 +634,8 @@ export function createM3D(env) {
       const body = f.parentElement, vid = v.dataset.id, acts = s.acts || {};
       const isShop = !!root.querySelector(".shop");
       const authored = !!root.querySelector(".map-svg.authored");         // tracks drawn as exact centerlines: taken as they are
+      const hyShop = isShop && !!root.querySelector('.canvas.shop.map-exact[data-map="HY"]');
+      const cyShop = isShop && !!root.querySelector('.canvas.shop.map-exact[data-map="CY"]'), exShop = hyShop || cyShop;   // Concord Shop: built the same way   // Hayward Shop: 3D rails are the 2D map's own lines
       const c = mvCrop(f, root, s), W = c.w, H = c.h;
       const rr0 = root.getBoundingClientRect(), zr = rr0.width / (root.offsetWidth || 1) || 1;
       const box = e => { const r = e.getBoundingClientRect(); return { x: (r.left - rr0.left) / zr, y: (r.top - rr0.top) / zr, w: r.width / zr, h: r.height / zr }; };
@@ -688,7 +715,7 @@ export function createM3D(env) {
         shoulder: new THREE.MeshStandardMaterial({ color: 0xd2dae3, roughness: 1, side: THREE.DoubleSide }),
         rail: new THREE.MeshStandardMaterial({ color: 0x8e99a6, metalness: .8, roughness: .3, side: THREE.DoubleSide }),
         tie: new THREE.MeshStandardMaterial({ color: 0x96785d, roughness: .95 }),
-        ink: new THREE.MeshBasicMaterial({ color: 0x4d5b6c, side: THREE.DoubleSide }),
+        ink: new THREE.MeshBasicMaterial({ color: 0x4a4a4a, side: THREE.DoubleSide }),
         pad: new THREE.MeshBasicMaterial({ map: slotTex(), transparent: true, depthWrite: false, toneMapped: false }),
         padHot: new THREE.MeshBasicMaterial({ color: 0xf5b544, transparent: true, opacity: .75, depthWrite: false, toneMapped: false }),
         wash: new THREE.MeshBasicMaterial({ color: 0x4a86d8, transparent: true, opacity: .85, depthWrite: false, toneMapped: false }),
@@ -715,16 +742,47 @@ export function createM3D(env) {
       const wheelGeo = new THREE.CylinderGeometry(1, 1, 1, 14), ringGeo = new THREE.RingGeometry(.86, 1, 48);
 
       const beds = new Soup(), shoulders = new Soup(), rails = new Soup(), inks = new Soup(), ties = [], buffers = [], signals = [];
+      beds.noEnds = true;                                    // every 3D map: no grey-blue sloped block at the start / end of a track
       const routes = [], laid = [];                            // every piece of track laid (also the shop train's route)
       st.laid = laid;
       /* every track is laid at one standard width (half width TRACK_HW): bed, rails, sleepers, buffers and signals all follow it */
       const TRACK_HW = .3;
-      function track(pts, hw, src) { routes.push(pts); pts.src = src || ""; laid.push([pts, TRACK_HW]); }
-      function layTrack(pts, hw, lite) {                      // lite: a drawn connecting line - rails and sleepers on a narrow bed
+      function track(pts, hw, src, lite) { routes.push(pts); pts.src = src || ""; laid.push(lite ? [pts, TRACK_HW / .82, true] : [pts, TRACK_HW]); }   // same gauge as the main tracks, so rails meet rails where tracks merge   // lite: a lead drawn as one line (Daly City shop) - a slim track of its own
+      // distance from a point to a laid track (with its bounding box, so a junction check stays quick)
+      const clearOf = (x, z, list, f = .95) => list.some(([q, h, bb]) => { if (x < bb[0] - h || x > bb[2] + h || z < bb[1] - h || z > bb[3] + h) return false;
+        for (let i = 0; i < q.length - 1; i++) { const [ax, az] = q[i], [bx, bz] = q[i + 1], dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L));
+          if (Math.hypot(x - ax - dx * t, z - az - dz * t) < h * f) return true; } return false; });
+      /* sleepers already laid on the Daly City / Richmond shop maps, in a coarse grid, so a joining track can tell whether a spot is really covered */
+      const tieGrid = new Map(), tieKey = (x, z) => Math.floor(x / .5) + "," + Math.floor(z / .5);
+      const tieReg = (x, z, a, hw) => { const k = tieKey(x, z); (tieGrid.get(k) || tieGrid.set(k, []).get(k)).push([x, z, Math.cos(a), Math.sin(a), hw]); };
+      const tieCovered = (x, z, hw) => { const gx = Math.floor(x / .5), gz = Math.floor(z / .5);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const L = tieGrid.get((gx + i) + "," + (gz + j)); if (!L) continue;
+          for (const [tx, tz, c, sn, th] of L) { const dx = x - tx, dz = z - tz, along = dx * c + dz * sn, across = -dx * sn + dz * c;
+            if (Math.abs(along) < .11 && Math.abs(across) < Math.min(th, hw) * .7) return true; } }
+        return false; };
+      function layTrack(pts, hw, lite, under) {               // lite: a drawn connecting line - rails and sleepers on a narrow bed; under: tracks already laid here (their sleepers carry a joining track)
         if (lite) hw *= .82;
         if (!lite) strip(shoulders, pts, hw * 1.3, .004); bedStrip(beds, pts, hw, lite ? .04 : .05, .004, lite ? .05 : .07);
-        strip(rails, offset(pts, hw * .55), Math.max(.022, hw * .09), .1, .05); strip(rails, offset(pts, -hw * .55), Math.max(.022, hw * .09), .1, .05);
-        for (let i = 0; i < pts.length - 1; i++) {
+        const rw = Math.max(.022, hw * .09);
+        if (false) [hw * .55, -hw * .55].forEach(off => {   // (rails of a joining track are not cut: they merge into the main track's rails, as on the Daly City map)   // a joining track's rails stop where it enters a track laid before it: no knot of crossing rails
+          const line = offset(pts, off), dense = [];
+          for (let i = 0; i < line.length - 1; i++) { const [ax, az] = line[i], [bx, bz] = line[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / .04)); for (let k = 0; k < n; k++) dense.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]); }
+          if (line.length) dense.push(line[line.length - 1]);
+          let run = []; const flush = () => { if (run.length > 1) strip(rails, run, rw, .1, .05); run = []; };
+          dense.forEach(q => { if (clearOf(q[0], q[1], under, .5)) flush(); else run.push(q); }); flush();   // rails run right up to the rails of the track they join
+        });
+        else { strip(rails, offset(pts, hw * .55), rw, .1, .05); strip(rails, offset(pts, -hw * .55), rw, .1, .05); }
+        if (under) {                                          // Daly City shop: sleepers at one even spacing along the whole track (curves made of many short pieces too)
+          let next = .1;
+          for (let i = 0, run = 0; i < pts.length - 1; i++) {
+            const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-6) continue;
+            const ang = Math.atan2(bz - az, bx - ax);
+            // a sleeper is left out only where one already laid actually lies under it (no doubled / criss-crossed sleepers);
+            // being merely near another track's centre line is not enough: that left bare rails where tracks join (SS-03, SS-04 ...)
+            while (next <= run + L) { const t = (next - run) / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t; if (pts.own || !tieCovered(x, z, hw)) { ties.push([x, z, ang, hw]); tieReg(x, z, ang, hw); } next += .21; }
+            run += L;
+          }
+        } else for (let i = 0; i < pts.length - 1; i++) {
           const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.floor(L / .3), ang = Math.atan2(bz - az, bx - ax);
           for (let k = 0; k <= n; k++) { const t = n ? k / n : .5; ties.push([ax + (bx - ax) * t, az + (bz - az) * t, ang, hw]); }
         }
@@ -732,8 +790,21 @@ export function createM3D(env) {
 
       /* SVG track lines, outlines and arrows (positions taken through each element's own transform) */
       const extras = new THREE.Group(); scene.add(extras);
+      // Daly City shop: drawn lines and arrows (the exchange arrows) show over the cars, as the 2D map shows them, never hidden under a car
+      let dyGlass = false, ryArrows = false;
+      const topInk = new THREE.MeshBasicMaterial({ color: 0x4a4a4a, side: THREE.DoubleSide, depthWrite: false, transparent: true });   // just above the rails, so tracks never cover an arrow, while a car in front still hides it (it never shows through a car)
+      function topArrow(o, t, noHead) {                              // a line and filled head from o to t, drawn over the tracks and boxes
+        const L = Math.hypot(t[0] - o[0], t[1] - o[1]) || 1, ux = (t[0] - o[0]) / L, uz = (t[1] - o[1]) / L, hl = noHead ? 0 : .26, hw = .13, w = .014, bx0 = t[0] - ux * hl, bz0 = t[1] - uz * hl;
+        const v = [o[0] - uz * w, o[1] + ux * w, o[0] + uz * w, o[1] - ux * w, bx0 + uz * w, bz0 - ux * w, bx0 - uz * w, bz0 + ux * w], y = .125, yt = y;
+        const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([v[0], y, v[1], v[2], y, v[3], v[4], yt, v[5], v[0], y, v[1], v[4], yt, v[5], v[6], yt, v[7],
+          ...(noHead ? [] : [t[0], yt, t[1], bx0 - uz * hw, yt, bz0 + ux * hw, bx0 + uz * hw, yt, bz0 - ux * hw])], 3));
+        const m = new THREE.Mesh(g, topInk); m.renderOrder = 22; extras.add(m);
+      }
+      if (root.querySelector('.canvas[data-map="yard:MB"]')) mats.pad = new THREE.MeshBasicMaterial({ map: dashSlotTex(), transparent: true, depthWrite: false, toneMapped: false });   // Millbrae: empty positions show "-"
+      const mbYard = !!root.querySelector('.canvas[data-map="yard:MB"]'), pbYard = !!root.querySelector('.canvas[data-map="yard:PB"], .canvas[data-map="DP"]'), dyOnly = !!root.querySelector('.canvas[data-map="shop:DY"]'), dyInk = !!root.querySelector('.canvas[data-map="shop:DY"], .canvas[data-map="RY"]'), ryShop = isShop && !!root.querySelector('.canvas[data-map="RY"]'), ydYard = !isShop && !!root.querySelector('.canvas[data-map="RY"], .canvas[data-map="yard:DY"]');   // Richmond shop gets the same 3D treatment if (dyInk) { mats.ink.depthWrite = false; mats.ink.transparent = true; }
       const isTrack = col => { const [r, g, b] = rgb(col); return b > r + 40 && b >= g; };
-      const svgSegs = [], inkLines = [], drawnRails = [];                       // straight pieces of the drawn track lines, to seat car rows on; plain drawn lines
+      let hyMain = null;                                                                            // Hayward Yard: where the A2 and A1 main line tracks were laid (world z), for their captions
+      const svgSegs = [], inkLines = [], drawnRails = [], hySeen = new Set();                       // straight pieces of the drawn track lines, to seat car rows on; plain drawn lines
       /* a box captioned TOWER is the yard tower: a building, not an outline on the ground */
       const towerCaps = [...root.querySelectorAll(".mtxt")].filter(e => own(e) && /^\s*TOWER\s*$/i.test(e.textContent || "")).map(box);
       const isTowerBox = b => towerCaps.some(c => c.x < b.x + b.w + 30 && c.x + c.w > b.x - 30 && c.y < b.y + b.h + 30 && c.y + c.h > b.y - 30);
@@ -762,10 +833,63 @@ export function createM3D(env) {
         // older single lines (#3f8ad9, hidden in 2D) are not used – so the 3D tracks join exactly where the 2D ones do
         // maps drawn with rail pairs (#4ba6ea); a yard map without them draws some tracks as two close #3f8ad9 lines (one track)
         // a map with only a few traced rail pairs beside many clean single lines (Richmond, Daly City shops) is laid from the clean lines
+        const skipEl = new Set();
+        { const mb = [...root.querySelectorAll(".mbox")].filter(own).map(box);          // a line drawn round a button (END) is its outline, not a track
+          if (mb.length) svg.querySelectorAll("polyline, path, line").forEach(e => { if (!isTrack(e.getAttribute("stroke") || "#222")) return; const b = box(e);
+            if (mb.some(m => b.x >= m.x - 3 && b.y >= m.y - 3 && b.x + b.w <= m.x + m.w + 3 && b.y + b.h <= m.y + m.h + 3)) skipEl.add(e); }); }
+        if (!isShop && root.querySelector('.canvas.yardmap.map-exact[data-map="HY"]')) {      // Hayward Yard: the lead to TT, the test track and the A1/A2 main line, each one track
+          const pls = [...svg.querySelectorAll('polyline[stroke="#3f8ad9"]')].map(e => ({ e, p: [...e.points].map(q => [q.x, q.y]).sort((a, b) => a[0] - b[0]) }));
+          const flat = pls.filter(o => o.p.length === 2 && Math.abs(o.p[0][1] - o.p[1][1]) <= 2.5), mx = o => o.p[o.p.length - 1][0];
+          const aL = flat.filter(o => o.p[0][1] > 132 && o.p[0][1] < 158 && mx(o) - o.p[0][0] > 500);
+          const tt = pls.find(o => o.p.length >= 5 && mx(o) > 1200 && mx(o) < 1262), te = pls.find(o => o.p.length >= 5 && mx(o) > 1300 && mx(o) < 1340), t0 = flat.find(o => o.p[0][1] > 120 && o.p[0][1] < 131 && o.p[0][0] >= 1380);
+          const c1 = [...root.querySelectorAll('.cell[data-track="TT"]')].filter(own).map(box).sort((a, b) => a.x - b.x)[0], M0 = pls.length && pls[0].e.getCTM();
+          if (aL.length === 4 && tt && te && t0 && c1 && M0) {
+            const P0 = ([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(M0); return [wx(sb.x + q.x), wz(sb.y + q.y)]; };
+            const lay = pts => { track(pts, .2, "svg"); for (let i = 1; i < pts.length; i++) svgSegs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]]); };
+            // A2 and A1: two separate main line tracks, as the 2D map draws them, with the MAINLINE caption between them.
+            // At their exact 2D places A2 would lie on the test track, so the pair spreads over the free band between the
+            // test track (above) and the TF-01 lead (below), each one bed width clear of its neighbour.
+            const yOf = o => (o.p[0][1] + o.p[1][1]) / 2, aSorted = aL.slice().sort((a, b) => yOf(a) - yOf(b));
+            const yA2 = (yOf(aSorted[0]) + yOf(aSorted[1])) / 2, yA1 = (yOf(aSorted[2]) + yOf(aSorted[3])) / 2;
+            const xA0 = Math.min(...aL.map(o => o.p[0][0])), xA1 = Math.max(...aL.map(mx)), xm = (xA0 + xA1) / 2;
+            const lead = pls.find(o => o.p.length >= 4 && mx(o) < 320 && o.p[o.p.length - 1][1] > yA1 + 10 && o.p[o.p.length - 1][1] < yA1 + 35);
+            const clr = 2 * TRACK_HW + .06;                                                                          // centre to centre: one bed plus a small gap
+            let z2 = P0([xm, yA2])[1], z1 = P0([xm, yA1])[1];
+            { const zT = P0([xm, te.p[te.p.length - 1][1]])[1];
+              // ground shows between the test track and A2, and between A2 and A1 (where the MAINLINE caption sits, on no track);
+              // A1 goes no lower than where the TF leads branch off it at the left end
+              z2 = zT + .72; z1 = z2 + .8; }
+            const xw0 = P0([xA0, yA2])[0], xw1 = P0([xA1, yA2])[0];
+            lay([[xw0, z2], [xw1, z2]]);                                                                             // A2
+            lay([[xw0, z1], [xw1, z1]]);                                                                             // A1
+            hyMain = { z2, z1 };
+            lay(filletPts(tt.p.slice(0, -1).map(P0).concat([[wx(c1.x), wz(c1.y + c1.h / 2)]]), .9));               // the top track curves in to TT and its row
+            lay(filletPts(te.p.concat(t0.p).map(P0), .9));                                                         // and the next one runs on as the TEST TRACK, unbroken
+            aL.concat([tt, te, t0]).forEach(o => skipEl.add(o.e));
+          }
+        }
+        const cyYard = !isShop && !!root.querySelector('.canvas.yardmap.map-exact[data-map="CY"]');
+        if (cyYard) {                                            // Concord Yard: C-1 and C-2 are two tracks side by side, as the 2D shows; the stray short lines below them are not track
+          const pls = [...svg.querySelectorAll('polyline[stroke="#3f8ad9"]')].map(e => ({ e, p: [...e.points].map(q => [q.x, q.y]) }));
+          const xs = o => o.p.map(q => q[0]), lo = pls.find(o => o.p.length > 8 && Math.max(...xs(o)) - Math.min(...xs(o)) > 900), up = pls.find(o => o !== lo && o.p.length >= 4 && Math.min(...xs(o)) > 1300);
+          const cap = t => { const m = [...root.querySelectorAll(".mtxt")].filter(own).find(x => (x.textContent || "").trim() === t); if (!m) return null; const b = box(m); return b.y + b.h / 2; };
+          const y1c = cap("C-1"), y2c = cap("C-2"), M0 = lo && lo.e.getCTM();
+          if (lo && up && y1c != null && y2c != null && M0) {
+            const P0 = ([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(M0); return [wx(sb.x + q.x), wz(sb.y + q.y)]; };
+            const lay = pts => { track(pts, .2, "svg"); for (let i = 1; i < pts.length; i++) svgSegs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]]); };
+            const L = lo.p.slice().sort((a, b) => a[0] - b[0]), U = up.p.slice().sort((a, b) => a[0] - b[0]), xL = L[0][0], y1 = y1c - M0.f - sb.y, y2 = y2c - M0.f - sb.y;
+            const dU = U.filter(q => q[0] > U[0][0] + 5), dL = L.filter(q => q[0] > U[0][0] + 45);
+            lay(filletPts([[xL, y1], [U[0][0] - 12, y1]].concat(dU).map(P0), .9));
+            lay(filletPts([[xL, y2], [U[0][0] - 16, y2]].concat(dL).map(P0), .9));
+            lo.e && skipEl.add(lo.e); skipEl.add(up.e);
+            pls.forEach(o => { if (o !== lo && o !== up && o.p.every(q => q[1] > Math.max(y1, y2) + 8)) skipEl.add(o.e); });
+          }
+        }
         const rail0 = [...svg.querySelectorAll('path[stroke="#4ba6ea"]')].filter(e => e.getTotalLength && e.getTotalLength() > 6);
         const railPairs = rail0.length * 2 >= svg.querySelectorAll('[stroke="#3f8ad9"]').length ? rail0 : [];
         // close #3f8ad9 pairs are one track on yard maps only; a shop map's leads run close together and each line is its own track
-        const yardPairs = railPairs.length || isShop ? [] : [...svg.querySelectorAll('path[stroke="#3f8ad9"], polyline[stroke="#3f8ad9"], line[stroke="#3f8ad9"]')].filter(e => e.getTotalLength && e.getTotalLength() > 6);
+        const mbMap = !!svg.closest('.canvas[data-map="yard:MB"], .canvas[data-map="yard:PB"], .canvas[data-map="DP"]');
+        const yardPairs = railPairs.length || isShop || mbMap ? [] : [...svg.querySelectorAll('path[stroke="#3f8ad9"], polyline[stroke="#3f8ad9"], line[stroke="#3f8ad9"]')].filter(e => !skipEl.has(e) && e.getTotalLength && e.getTotalLength() > 6);
         const pairs = railPairs.length ? railPairs : yardPairs, dMax = railPairs.length ? 15 : 13.5;
         if (pairs.length) {
           const smp = e => { const L = e.getTotalLength(), n = Math.max(6, Math.min(120, Math.ceil(L / 3))); return Array.from({ length: n + 1 }, (_, i) => e.getPointAtLength(L * i / n)); };
@@ -793,13 +917,33 @@ export function createM3D(env) {
         }
         svg.querySelectorAll("line, polyline, path, rect").forEach(e => {
           const sc = (e.getAttribute("stroke") || "").toLowerCase();
+          if (skipEl.has(e) || e.classList.contains("ry2d") || e.getAttribute("data-2d") === "only") return;   // (Richmond: the 2D copies of its laid tracks)
           if (e.closest("marker, defs") || e.classList.contains("trk-in") || /^#3f8ad7$|^#4ba6ea$/.test(sc) || (pairs.length && sc === "#3f8ad9")) return;   // lines drawn for the 2D map only
+          if ((e.classList.contains("rail-trace") || e.classList.contains("rail-soft") || e.classList.contains("rail-fix") || e.classList.contains("rail-stub")) && svg.closest('.canvas[data-map="shop:DY"]')) return;   // Daly City shop: the traced screen rails are the 2D drawing only - 3D lays the centre lines (.trk), each track once
           const M = e.getCTM && e.getCTM(); if (!M) return;
           const P = (x, y) => { const q = new DOMPoint(x, y).matrixTransform(M); return [wx(sb.x + q.x), wz(sb.y + q.y)]; };
           const tag = e.tagName.toLowerCase(), col = e.getAttribute("stroke") || "#222", dash = e.getAttribute("stroke-dasharray");
-          if (e.hasAttribute("data-rail") && tag === "path" && e.getTotalLength) {   // one rail of the original screen's drawing
+          if (dyInk && !dyGlass && e.classList.contains("ink-only")) {        // Daly City shop: the S-1 / S-2 / S-3 bay building as a see-through glass block on its 2D outline
+            dyGlass = true;
+            const sh = new THREE.Shape(); [[168, 316], [282, 316], [282, 423], [247, 423], [247, 432], [168, 432]].forEach(([x, y], i) => { const [wx3, wz3] = P(x, y); i ? sh.lineTo(wx3, wz3) : sh.moveTo(wx3, wz3); });
+            const hgt = .7, geo = new THREE.ExtrudeGeometry(sh, { depth: hgt, bevelEnabled: false }); geo.rotateX(Math.PI / 2); geo.translate(0, hgt, 0);
+            // no frosted walls / roof over the bays: they washed out the cars inside (they looked see-through when the view is tilted); the building is its outline and a floor tint
+            const floorT = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: 0xe9eef4, roughness: .9, transparent: true, opacity: .55, depthWrite: false, side: THREE.DoubleSide }));
+            floorT.rotation.x = Math.PI / 2; floorT.position.y = .006; extras.add(floorT);
+            extras.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xd6dde5, transparent: true, opacity: .9 })));
+          }
+          if (dyInk && e.classList.contains("ink-only")) return;   // Daly City: no drawn outlines in 3D (the bays building is the glass block; no box round WHEELCUT / WT-1)   // the building's old ground outline: the block shows it now
+          if (sc === "#3f8ad5" && tag === "path" && e.getTotalLength) {   // one rail of the original screen's drawing
             const Lr = e.getTotalLength(), n = Math.max(1, Math.ceil(Lr / 2)), rp = []; for (let i = 0; i <= n; i++) { const p = e.getPointAtLength(Lr * i / n); rp.push(P(p.x, p.y)); }
-            return;   // the 2D drawing's rails are not laid in 3D: the map's own track centre lines are (no stray single-rail lines)
+            drawnRails.push(rp); return;
+          }
+          if ((hyShop && sc === "#3ebbf0" || cyShop && sc === "#5cb8e8") && tag === "path" && e.getTotalLength) {
+            const d = e.getAttribute("d"); if (hySeen.has(d)) return; hySeen.add(d);          // a line drawn twice is laid once
+            const bb = e.getBBox(); if (hyShop ? bb.x >= 90 && bb.x + bb.width <= 205 && bb.y >= 175 && bb.y + bb.height <= 290 : bb.x >= 615 && bb.y + bb.height <= 190) return;   // marks inside the Car Home Yard key: not track
+            const Lr = e.getTotalLength(); if (Lr < 1) return;
+            const n = Math.max(1, Math.ceil(Lr / 2)), rp = [], mp = [];
+            for (let i = 0; i <= n; i++) { const p = e.getPointAtLength(Lr * i / n), q = new DOMPoint(p.x, p.y).matrixTransform(M); mp.push([sb.x + q.x, sb.y + q.y]); rp.push(P(p.x, p.y)); }
+            rp.m = mp; drawnRails.push(rp); return;
           }
           if (tag === "rect") {
             const x = +e.getAttribute("x") || 0, y = +e.getAttribute("y") || 0, rw = +e.getAttribute("width"), rh = +e.getAttribute("height");
@@ -807,11 +951,18 @@ export function createM3D(env) {
             if (bw < .05 || bd < .05 || col === "none") return;
             const cxw = (x0 + x1) / 2, czw = (z0 + z1) / 2;
             if (isTowerBox(box(e))) { tower(cxw, czw, bw, bd); return; }
+            if (ryShop && /^#4d5560$/i.test(col)) {             // Richmond shop: the shop building as a frosted white block, as on the Daly City map
+              const hgt = .7, geo = new THREE.BoxGeometry(bw, hgt, bd);   // outline + floor tint: no frosted walls over the cars inside
+              const floorT = new THREE.Mesh(unitPlane, new THREE.MeshStandardMaterial({ color: 0xe9eef4, roughness: .9, transparent: true, opacity: .55, depthWrite: false }));
+              floorT.rotation.x = -Math.PI / 2; floorT.scale.set(bw, bd, 1); floorT.position.set(cxw, .006, czw); extras.add(floorT);
+              const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xd6dde5, transparent: true, opacity: .9 })); ed.position.set(cxw, hgt / 2, czw); extras.add(ed);
+              return;
+            }
             if (dash) {                                         // dashed outline = a building / pit area: glass walls
               const hgt = Math.max(.8, Math.min(2, Math.min(bw, bd) * .45)), geo = new THREE.BoxGeometry(bw, hgt, bd);
               const walls = new THREE.Mesh(geo, mats.glass); walls.position.set(cxw, hgt / 2, czw); walls.renderOrder = 2; extras.add(walls);
               const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mats.glassEdge); ed.position.copy(walls.position); extras.add(ed);
-              const slab = new THREE.Mesh(unitPlane, new THREE.MeshStandardMaterial({ color: 0xd3dee9, roughness: .8 }));
+              const slab = new THREE.Mesh(unitPlane, new THREE.MeshStandardMaterial({ color: 0xd3dee9, roughness: .8, transparent: true, opacity: .35, depthWrite: false }));
               slab.rotation.x = -Math.PI / 2; slab.scale.set(bw, bd, 1); slab.position.set(cxw, -.008, czw); slab.receiveShadow = true; extras.add(slab);
             } else {                                            // solid outline (pits, lifts): a glowing frame on the floor
               const c3 = new THREE.Color(hex(col));
@@ -826,26 +977,123 @@ export function createM3D(env) {
           if (tag === "line") pts = [P(+e.getAttribute("x1"), +e.getAttribute("y1")), P(+e.getAttribute("x2"), +e.getAttribute("y2"))];
           else if (tag === "polyline") pts = [...e.points].map(p => P(p.x, p.y));
           else if (tag === "path" && e.getTotalLength) {
-            const L = e.getTotalLength(), n = Math.max(2, Math.min(90, Math.ceil(L * Math.abs(M.a) / 10)));
+            const L = e.getTotalLength(), n = ryShop || dyOnly || mbYard || pbYard ? Math.max(2, Math.min(240, Math.ceil(L / 2))) : Math.max(2, Math.min(90, Math.ceil(L * Math.abs(M.a) / 10)));   // Richmond: curves sampled finely, so they stay smooth
             for (let i = 0; i <= n; i++) { const p = e.getPointAtLength(L * i / n); pts.push(P(p.x, p.y)); }
           }
           if (pts.length < 2) return;
-          if (isTrack(col) && !dash && !isArrow(e)) { track(pts, .2, /^#3f8ad6$/i.test(col) ? "xo" : "svg"); for (let i = 1; i < pts.length; i++) svgSegs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]]); }
+          if (e.hasAttribute("data-brace") && e.getTotalLength) {                // a curly brace (S & I BUILDING): its own curve, finely sampled
+            const L = e.getTotalLength(), br = []; for (let i = 0, n = Math.max(40, Math.ceil(L * 3)); i <= n; i++) { const p = e.getPointAtLength(L * i / n); br.push(P(p.x, p.y)); }
+            strip(inks, br, .022, .14, .02); return;
+          }
+          if (isShop && svg.closest('.canvas[data-map="CY"]') && /^#3aa83a$/i.test(col)) return;   // Concord 3D: no outline round the LIFTS bays
+          if (isShop && svg.closest('.canvas[data-map="CY"]') && /^#4d5560$/i.test(col)) {   // Concord shop: the shop building as a frosted white block, as on the Daly City map
+            const sh = new THREE.Shape(); pts.forEach(([x, z], i) => i ? sh.lineTo(x, z) : sh.moveTo(x, z));
+            const hgt = .7, geo = new THREE.ExtrudeGeometry(sh, { depth: hgt, bevelEnabled: false }); geo.rotateX(Math.PI / 2); geo.translate(0, hgt, 0);
+            const walls = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xf7f9fb, transparent: true, opacity: .42, roughness: .9, depthWrite: false, side: THREE.DoubleSide })); walls.renderOrder = 2; extras.add(walls);
+            extras.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xd6dde5, transparent: true, opacity: .9 })));
+            return;
+          }
+          if (cyYard && sc === "#0090eb") {
+            if (tag === "path" && /z\s*$/i.test(e.getAttribute("d") || "")) { const nums = (e.getAttribute("d").match(/-?[\d.]+/g) || []).map(Number), sh = new THREE.Shape();
+              for (let i = 0; i + 1 < nums.length; i += 2) { const [x, z] = P(nums[i], nums[i + 1]); i ? sh.lineTo(x, z) : sh.moveTo(x, z); }
+              const g2 = new THREE.ShapeGeometry(sh); g2.rotateX(Math.PI / 2); g2.translate(0, .03, 0); const hm = new THREE.Mesh(g2, new THREE.MeshBasicMaterial({ color: mats.ink.color, side: THREE.DoubleSide })); hm.renderOrder = 21; extras.add(hm); }
+            else strip(inks, pts, .02, .02);
+            return;
+          }
+          if (hyShop && !dash && tag === "path" && /z\s*$/i.test(e.getAttribute("d") || "") && !/^#(222|333)$/i.test(col)) {
+            const nums = (e.getAttribute("d").match(/-?[\d.]+/g) || []).map(Number), poly = []; for (let i = 0; i + 1 < nums.length; i += 2) poly.push(P(nums[i], nums[i + 1]));
+            if (poly.length >= 3) {
+              const c3 = new THREE.Color(hex(getComputedStyle(e).stroke || col));               // the green the 2D shows
+              const fm = new THREE.MeshStandardMaterial({ color: c3, emissive: c3, emissiveIntensity: .1, roughness: .5, side: THREE.DoubleSide });
+              const Sp = new Soup(); strip(Sp, poly.concat([poly[0]]), .035, .07, 0); const fr = Sp.mesh(fm); if (fr) extras.add(fr);
+              const floor = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(poly.map(q => new THREE.Vector2(q[0], q[1])))), new THREE.MeshBasicMaterial({ color: c3, transparent: true, opacity: .14, depthWrite: false, side: THREE.DoubleSide }));
+              floor.rotation.x = Math.PI / 2; floor.position.y = .012; extras.add(floor);
+              return;
+            }
+          }
+          // Daly City shop: only the tracks marked done (dy-on) are laid; cars still seat on every line
+          if (ryShop && (/^#1e8fe0$/i.test(col) || e.dataset.pocket)) {                 // Richmond: the RR-2 POCKET arrows - one to each RRP-2 label, as in 2D
+            if (false) { ryArrows = true; [[148, 265], [152, 285], [154, 306]].forEach(([tx, ty]) => {
+              const o = P(69.5, 296), t = P(tx, ty), L = Math.hypot(t[0] - o[0], t[1] - o[1]) || 1, ux = (t[0] - o[0]) / L, uz = (t[1] - o[1]) / L, hl = .17, hw = .085, bx0 = t[0] - ux * hl, bz0 = t[1] - uz * hl;
+              inkLines.push(Object.assign([o, [bx0, bz0]], { sw: .02 }));
+              const tri = new THREE.BufferGeometry(); tri.setAttribute("position", new THREE.Float32BufferAttribute([t[0], .03, t[1], bx0 - uz * hw, .03, bz0 + ux * hw, bx0 + uz * hw, .03, bz0 - ux * hw], 3));
+              const hm = new THREE.Mesh(tri, mats.ink); hm.renderOrder = 21; extras.add(hm); }); }
+            return;
+          }
+          if (false) {
+            if ((e.getAttribute("fill") || "none") !== "none") { const sh = new THREE.Shape(), nums = (e.getAttribute("d") || "").match(/-?[\d.]+/g).map(Number); for (let i = 0; i + 1 < nums.length; i += 2) { const [x, z] = P(nums[i], nums[i + 1]); i ? sh.lineTo(x, z) : sh.moveTo(x, z); }
+              const g2 = new THREE.ShapeGeometry(sh); g2.rotateX(Math.PI / 2); g2.translate(0, .03, 0); const hm = new THREE.Mesh(g2, mats.ink); hm.renderOrder = 21; extras.add(hm); }
+            else inkLines.push(Object.assign(pts, { sw: .02 }));
+            return;
+          }
+          // Richmond shop: centre lines laid from the original screen's own rail pairs (each pair of blue lines is one track) instead of
+          // the drawn ones; the right-hand fan ends in four parallel tracks ~29 apart (up branch, S-2, down branch, 309 row), run on to x=790
+          const RY_LAY = ryShop && RY_LAY_TBL.find(([re]) => re.test(e.getAttribute("d") || ""));
+          if (RY_LAY) {
+            RY_LAY[1].forEach(fd => {
+              const pe = document.createElementNS("http://www.w3.org/2000/svg", "path"); pe.setAttribute("d", fd); e.parentNode.appendChild(pe);
+              const L = pe.getTotalLength(), n = Math.max(2, Math.ceil(L / 2)), fp = []; for (let i = 0; i <= n; i++) { const p = pe.getPointAtLength(L * i / n); fp.push(P(p.x, p.y)); } pe.remove();
+              if (/^M227,322/.test(fd)) fp.own = true;
+              track(fp, .2, "svg", !/^M[\d.]+,([\d.]+) L[\d.]+,\1$/.test(fd) || /^M289\.5,332\.4/.test(fd)); for (let i = 1; i < fp.length; i++) svgSegs.push([fp[i - 1][0], fp[i - 1][1], fp[i][0], fp[i][1]]); });   // a straight row keeps its base; curves are joining tracks
+            return;
+          }
+          if (ryShop && isTrack(col) && !e.classList.contains("trk")) return;   // Richmond shop: the traced lines are the 2D drawing; 3D lays the centre lines (.trk), each track once
+          if (svg.closest('.canvas[data-map="yard:MB"], .canvas[data-map="yard:PB"], .canvas[data-map="DP"]') && isTrack(col) && !/^#3f8ad3$/i.test(col)) return;   // Millbrae: only its clean centre lines are laid in 3D   // Richmond shop: the traced lines are the 2D drawing; 3D lays the centre lines (.trk), each track once
+          // Richmond: every curved track is a joining track (straight rows are the main ones)
+          if (isTrack(col) && !dash && !isArrow(e) && sc !== "#4a5fd0") { if (!svg.closest('.canvas[data-map="shop:DY"]') || e.classList.contains("dy-on")) track(pts, .2, /^#3f8ad6$/i.test(col) ? "xo" : "svg", e.classList.contains("lead") || ((ryShop || dyOnly || mbYard || pbYard) && Math.max(...pts.map(q => q[1])) - Math.min(...pts.map(q => q[1])) > .05));  for (let i = 1; i < pts.length; i++) svgSegs.push([pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]]); }
           else {
             const sw2 = Math.max(.018, (+e.getAttribute("stroke-width") || 1.4) * .014);
+            if (dash && hyShop && tag === "path" && /z\s*$/i.test(e.getAttribute("d") || "")) {   // a closed dashed outline: a glass building, as the PITS box
+              const nums = (e.getAttribute("d").match(/-?[\d.]+/g) || []).map(Number), poly = []; for (let i = 0; i + 1 < nums.length; i += 2) poly.push(P(nums[i], nums[i + 1]));
+              if (poly.length >= 3) {
+                const xs = poly.map(q => q[0]), zs = poly.map(q => q[1]), bw = Math.max(...xs) - Math.min(...xs), bd = Math.max(...zs) - Math.min(...zs);
+                const hgt = Math.max(.8, Math.min(1.2, Math.min(bw, bd) * .45)), shp = new THREE.Shape(poly.map(q => new THREE.Vector2(q[0], q[1])));
+                const slab = new THREE.Mesh(new THREE.ShapeGeometry(shp), new THREE.MeshStandardMaterial({ color: 0xd3dee9, roughness: .8, side: THREE.DoubleSide, transparent: true, opacity: .35, depthWrite: false }));
+                slab.rotation.x = Math.PI / 2; slab.position.y = -.008; slab.receiveShadow = true; extras.add(slab);
+                const cap = new THREE.Mesh(new THREE.ShapeGeometry(shp), mats.glass); cap.rotation.x = Math.PI / 2; cap.position.y = hgt; cap.renderOrder = 2; extras.add(cap);
+                const eg = [];
+                poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-3) return;
+                  const wall = new THREE.Mesh(new THREE.PlaneGeometry(L, hgt), mats.glass); wall.position.set((a[0] + b[0]) / 2, hgt / 2, (a[1] + b[1]) / 2);
+                  wall.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); wall.renderOrder = 2; extras.add(wall);
+                  eg.push(a[0], 0, a[1], b[0], 0, b[1], a[0], hgt, a[1], b[0], hgt, b[1], a[0], 0, a[1], a[0], hgt, a[1]); });
+                const eGeo = new THREE.BufferGeometry(); eGeo.setAttribute("position", new THREE.Float32BufferAttribute(eg, 3)); extras.add(new THREE.LineSegments(eGeo, mats.glassEdge));
+                return;                                         // the glass building stands for the outline: no dotted line as well
+              }
+            }
+            if (ryShop && tag === "line" && +e.getAttribute("x1") === 326) { const y1 = +e.getAttribute("y1"), y2 = +e.getAttribute("y2"); if (e.getAttribute("marker-end")) topArrow(P(322, y1), P(355, 414)); else topArrow(P(322, y1), P(322, y2), true); return; }   // Richmond: the Exchange #1 arrow, in the gap left of the cars
+            if (ryShop && tag === "line" && /^#222$/i.test(col) && !e.getAttribute("marker-end")) { topArrow(pts[0], pts[pts.length - 1], true); return; }   // Richmond: the plain guide lines (Exchange #2 frame) over the tracks too
+            if (ryShop && tag === "line" && e.getAttribute("marker-end") && Math.abs(+e.getAttribute("x1") - +e.getAttribute("x2")) < 1 && +e.getAttribute("y2") < 200) { topArrow(pts[0], pts[pts.length - 1]); return; }   // Richmond: the Exchange #2 down arrows reach the car, as in 2D
+            if (ryShop && tag === "line" && +e.getAttribute("x1") === 703 && +e.getAttribute("y1") === 249.5 && e.getAttribute("marker-end")) { const y2 = +e.getAttribute("y2"), tr = y2 < 240 ? "S-3" : y2 < 260 ? "S-2" : "S-1", c = root.querySelector('.cell[data-track="' + tr + '"][data-idx="1"]'), q = c && box(c);   // each points at the right end of its own S-3 / S-2 / S-1 cell
+              topArrow(pts[0], q ? [wx(q.x + q.w) + .04, wz(q.y + q.h / 2)] : pts[pts.length - 1]); return; }   // Richmond: the Exchange #2 arrows to S-3 / S-2 / S-1, over the tracks
+            if (dyOnly && tag === "line" && !dash && !e.getAttribute("marker-end") && !isTrack(col)) { topArrow(pts[0], pts[pts.length - 1], true); return; }   // Daly City: the exchange guide lines over the tracks, joined to their arrows
+            const dyArrow = dyInk && e.getAttribute("marker-end"), overCar = tag === "line" && Math.abs(+e.getAttribute("x2") - +e.getAttribute("x1")) < 2 && +e.getAttribute("x1") >= 200;   // only the arrows pointing straight down onto a car row stop short of it   // the arrow by RR-1A points at the track itself, not at a car
+            if (dyArrow) {                                        // Daly City shop: the arrow stops just above the car row (the cars stand up from it), as in 2D
+              const a = pts[pts.length - 2], b = pts[pts.length - 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, cut = 0;   // Daly City: every arrow runs to the end of its line, tip on the end (it used to stop 60% short above the car row)
+              pts[pts.length - 1] = [b[0] - (b[0] - a[0]) / L * cut, b[1] - (b[1] - a[1]) / L * cut];
+              if (dyOnly) { topArrow(pts[0], pts[pts.length - 1]); return; }   // Daly City: the arrow by RR-1A drawn over the tracks, never hidden under them
+            }
             if (dash) { for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.floor(L / .18));
               for (let k = 0; k < n; k += 2) strip(inks, [[a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], [a[0] + (b[0] - a[0]) * (k + 1) / n, a[1] + (b[1] - a[1]) * (k + 1) / n]], sw2, .02); } }
             else inkLines.push(Object.assign(pts, { sw: sw2 }));
-            if (e.getAttribute("marker-end")) {
+            if (dyArrow) {                                        // a flat, filled arrow head on the ground, the 2D map's shape
+              const a = pts[pts.length - 2], b = pts[pts.length - 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+              const hl = .26, hw = .13, tri = new THREE.BufferGeometry();
+              const bx0 = b[0] - ux * hl, bz0 = b[1] - uz * hl;    // the tip ends where the line ends
+              tri.setAttribute("position", new THREE.Float32BufferAttribute([b[0], .125, b[1], bx0 - uz * hw, .125, bz0 + ux * hw, bx0 + uz * hw, .125, bz0 - ux * hw], 3));
+              const hd = new THREE.Mesh(tri, mats.ink); hd.renderOrder = ryShop ? 21 : 19; extras.add(hd);
+            } else if (e.getAttribute("marker-end")) {
               const a = pts[pts.length - 2], b = pts[pts.length - 1], ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-              const hd = new THREE.Mesh(new THREE.ConeGeometry(.09, .26, 3), mats.ink);
-              hd.rotation.set(0, -ang, -Math.PI / 2); hd.position.set(b[0] - Math.cos(ang) * .13, .03, b[1] - Math.sin(ang) * .13); extras.add(hd);
+              const hk = Math.max(1, sw2 / .0196), hl = .26 * hk, hw = .13 * hk, ux = Math.cos(ang), uz = Math.sin(ang), bx0 = b[0] - ux * hl, bz0 = b[1] - uz * hl, tri = new THREE.BufferGeometry();   // a flat, filled head as the 2D map draws it (not a cone)
+              tri.setAttribute("position", new THREE.Float32BufferAttribute([b[0], .125, b[1], bx0 - uz * hw, .125, bz0 + ux * hw, bx0 + uz * hw, .125, bz0 - ux * hw], 3));
+              const hd = new THREE.Mesh(tri, mats.ink); hd.renderOrder = dyInk ? 19 : 21; extras.add(hd);
+              pts[pts.length - 1] = [bx0 + ux * .03, bz0 + uz * .03];   // the line stops at the head, so no line shows past the point
             }
           }
         });
       });
 
-      joinEnds(inkLines, .15).forEach(L => strip(inks, authored ? L : filletPts(L, .9), L.sw || .02, .02));   // copied maps keep the screen's sharp arrow corners     // drawn connecting lines: no square corners either
+      const sharpInk = /^(DY|RY)$/.test(((root.querySelector('.cell[data-yard]') || {}).dataset || {}).yard || '') || !!root.querySelector('.canvas.yardmap.map-exact[data-map="HY"]');   // Hayward Yard too: the exchange arrows keep their square corners, as in 2D
+      joinEnds(inkLines, .15).forEach(L => strip(inks, authored || sharpInk ? L : filletPts(L, .9), L.sw || .02, .02));   // copied maps keep the screen's sharp arrow corners     // drawn connecting lines: no square corners either
 
       /* car positions: one continuous bed per straight run of positions (rows, columns or diagonal lines), the
        * signal at the end where the track's tag is and the buffer stop at the other end */
@@ -881,6 +1129,13 @@ export function createM3D(env) {
               const t = Math.max(0, Math.min(1, ((c[0] - q[0]) * dx + (c[1] - q[1]) * dz) / L2)), x = q[0] + dx * t, z = q[1] + dz * t, d = Math.hypot(c[0] - x, c[1] - z);
               const ang = Math.atan2(dz * Math.sign(dx || 1), Math.abs(dx)), sc = d + Math.abs(Math.sin(ang)) * .3;   // a level track wins a near tie: a car on a straight is not put on a turnout curve
               if (!best || sc < best.sc) best = { x, z, d, sc, ang }; });
+            if (ryShop && tid === "BPC") g.len *= 1.11;   // Richmond: the 01 - 06 boxes side by side, touching, as on the MARIS screen
+            if (ryShop && tid === "BP-0") { let bx = null; laid.flatMap(([pts]) => pts.slice(1).map((p, i) => [pts[i][0], pts[i][1], p[0], p[1]])).forEach(q => { if ((q[1] - g.z) * (q[3] - g.z) > 0 || q[1] === q[3] || Math.abs(q[3] - q[1]) < Math.abs(q[2] - q[0])) return; const x = q[0] + (q[2] - q[0]) * (g.z - q[1]) / (q[3] - q[1]); if (Math.abs(x - g.x) < 1.5 && (bx === null || Math.abs(x - g.x) < Math.abs(bx - g.x))) bx = x; }); if (bx !== null) g.x = bx; e._geo = g; return; }   // Richmond BP-0A: a level box, as in 2D
+            if (ryShop && tid === "RRP-2") { let bx = null, ba = 0; laid.flatMap(([pts]) => pts.slice(1).map((p, i) => [pts[i][0], pts[i][1], p[0], p[1]])).forEach(q => { if ((q[1] - g.z) * (q[3] - g.z) > 0 || q[1] === q[3] || Math.abs(q[3] - q[1]) < Math.abs(q[2] - q[0]) * .8) return; const x = q[0] + (q[2] - q[0]) * (g.z - q[1]) / (q[3] - q[1]); if (Math.abs(x - g.x) < 1.2 && (bx === null || Math.abs(x - g.x) < Math.abs(bx - g.x))) { bx = x; ba = Math.atan2(q[3] - q[1], q[2] - q[0]); } }); if (bx !== null) g.x = bx; e._geo = g; return; }   // each RRP-2 car centred on the diagonal it stands on (the diagonal itself gives the even steps)   // Richmond RRP-2: each car level, as in 2D, centred on the diagonal track   // Richmond RRP-2: a level box centred on the diagonal track, as the 2D map draws it
+            if (dyOnly && tid === "RR-1BP") { e._geo = g; return; }
+            if (dyOnly && (tid === "RR-2BP" || tid === "RR-2")) { let bx = null; laid.flatMap(([pts]) => pts.slice(1).map((p, i2) => [pts[i2][0], pts[i2][1], p[0], p[1]])).forEach(q => {   // Daly City: the empty RR-2BP car stands level in the middle of the diagonal track, like 4407V
+              if ((q[1] - g.z) * (q[3] - g.z) > 0 || q[1] === q[3] || Math.abs(q[3] - q[1]) < Math.abs(q[2] - q[0]) * .8) return; const x = q[0] + (q[2] - q[0]) * (g.z - q[1]) / (q[3] - q[1]); if (Math.abs(x - g.x) < 2 && (bx === null || Math.abs(x - g.x) < Math.abs(bx - g.x))) bx = x; });
+              if (bx !== null) g.x = bx; e._geo = g; return; }   // Daly City: 4407V is a level box, as on the MARIS screen (not tilted along the diagonal under it)
             e._geo = best && best.d < .8 ? { x: best.x, z: best.z, ang: best.ang, len: g.len, wid: g.wid, diag: Math.abs(best.ang) > .02 } : g; });
           return;
         }
@@ -1019,6 +1274,7 @@ export function createM3D(env) {
       /* no sharp corners: real track cannot turn 90 degrees on the spot. Drawn track pieces whose ends meet are
        * joined into one line, and every corner along a line becomes a curve (cars and trains could run round it) */
       (function roundCorners() {
+        if (ryShop || dyOnly || mbYard || pbYard) return;                            // Richmond and Daly City shops: their track lines are already smooth centre lines - laid as they are (no re-joining)
         const svgR = routes.filter(p => p.src === "svg" && p.length >= 2);
         svgR.forEach(x => { const k = routes.indexOf(x); if (k >= 0) routes.splice(k, 1); const l = laid.findIndex(y => y[0] === x); if (l >= 0) laid.splice(l, 1); });
         /* every drawn line as drawn; only the part that runs along a row of car positions is left out (that row has its track) */
@@ -1046,8 +1302,11 @@ export function createM3D(env) {
         const attached = (q, self) => allR.some(R => R !== self && dSeg(q, R) < .3);
         const pieces = joinEnds(svgR.map(p => p.slice()), .3, .92);          // the halves of a drawn diagonal are one track
         /* crossovers (the client's X and single diagonals): each diagonal is one soft S-curve from track to track */
-        const curves = routes.filter(p => p.src === "xo").map(p => { const a = p[0][1] < p[p.length - 1][1] ? p[0] : p[p.length - 1], b = a === p[0] ? p[p.length - 1] : p[0];
-          const gap = b[1] - a[1], sg = Math.sign(b[0] - a[0]) || 1, ext = gap * .45, A = [a[0] - sg * ext, a[1]], Bq = [b[0] + sg * ext, b[1]], k = Math.abs(Bq[0] - A[0]) * .5, c1 = [A[0] + sg * k, A[1]], c2 = [Bq[0] - sg * k, Bq[1]], out = [];
+        const bsYard = !!root.querySelector('.canvas.yardmap[data-map="BS"]');
+        const snapZ = (x, z) => { if (!bsYard) return z; let best = null; allR.forEach(R => { for (let m = 1; m < R.length; m++) { const a = R[m - 1], b = R[m]; if (Math.abs(b[1] - a[1]) > .02 || Math.abs(b[0] - a[0]) < 2 || x < Math.min(a[0], b[0]) - 1 || x > Math.max(a[0], b[0]) + 1) continue; const d = Math.abs(a[1] - z); if (d < .7 && (!best || d < best.d)) best = { d, z: a[1] }; } }); return best ? best.z : z; };
+        const curves = routes.filter(p => p.src === "xo").map(p => { let a = p[0][1] < p[p.length - 1][1] ? p[0] : p[p.length - 1], b = a === p[0] ? p[p.length - 1] : p[0]; a = [a[0], snapZ(a[0], a[1])]; b = [b[0], snapZ(b[0], b[1])];
+          const gap = b[1] - a[1], sg = Math.sign(b[0] - a[0]) || 1, ext = gap * .45, A = [a[0] - sg * ext, a[1]], Bq = [b[0] + sg * ext, b[1]];
+          const k = Math.abs(Bq[0] - A[0]) * .5, c1 = [A[0] + sg * k, A[1]], c2 = [Bq[0] - sg * k, Bq[1]], out = [];
           for (let i = 0; i <= 36; i++) { const t = i / 36, w0 = (1 - t) ** 3, w1 = 3 * (1 - t) ** 2 * t, w2 = 3 * (1 - t) * t * t, w3 = t ** 3; out.push([w0 * A[0] + w1 * c1[0] + w2 * c2[0] + w3 * Bq[0], w0 * A[1] + w1 * c1[1] + w2 * c2[1] + w3 * Bq[1]]); }
           return { pts: out, x0: Math.min(A[0], Bq[0]), x1: Math.max(A[0], Bq[0]), z0: a[1], z1: b[1], ax: a[0], bx: b[0] }; });
         routes.filter(p => p.src === "xo").forEach(x => { const k = routes.indexOf(x); routes.splice(k, 1); const l = laid.findIndex(y => y[0] === x); if (l >= 0) laid.splice(l, 1); });
@@ -1123,29 +1382,408 @@ export function createM3D(env) {
         track(pts, .22, "sample"); sampleAt = [a, zS];
         return pts;
       }
-      if (authored && drawnRails.length) {
+      if (root.querySelector('.canvas.yardmap[data-map="BS"]')) {
+        // a short straight piece in line with a row (the F / G patches) is that row: put on the row's centre line, and only where the row has no track yet
+        const flat = P => P.every(q => Math.abs(q[1] - P[0][1]) < .06), xs = P => [Math.min(...P.map(q => q[0])), Math.max(...P.map(q => q[0]))];
+        const rows = laid.filter(([P]) => flat(P) && xs(P)[1] - xs(P)[0] > 3);
+        const span = P => xs(P), bent = laid.filter(([P]) => !flat(P));
+        bent.forEach(L => { const P = L[0]; if (bent.some(o => o !== L && span(o[0])[0] < span(P)[1] && span(o[0])[1] > span(P)[0])) return;   // the X pairs are handled with the crossovers
+          const e = [P[0], P[P.length - 1]].sort((p, q) => p[1] - q[1]), u = e[0], lo = e[1];
+          let car = null; cells.forEach(c => { const q = c._b; if (!q) return; const z = wz(q.y + q.h / 2), x0 = wx(q.x); if (Math.abs(z - lo[1]) > .4 || x0 < lo[0] - .8) return; if (!car || x0 < car.x0) car = { x0, z }; });
+          if (!car) return; const zu = rows.reduce((m, r) => Math.abs(r[0][0][1] - u[1]) < Math.abs(m - u[1]) ? r[0][0][1] : m, u[1]);
+          let lft = u[0] - 1; cells.forEach(c => { const q = c._b; if (!q) return; const x1 = wx(q.x + q.w); if (Math.abs(wz(q.y + q.h / 2) - zu) < .3 && x1 <= u[0] + .3) lft = Math.max(lft, x1); });
+          const P0 = [Math.min(u[0], lft + .12), zu], P1 = [car.x0 - .12, car.z]; if (P1[0] < P0[0] + .8) return; const hk = (P1[0] - P0[0]) * .55, out = [[P0[0] - .2, zu]];   // leaves as early as the gap allows, joins just ahead of the car
+          for (let s = 0; s <= 10; s++) { const t = s / 10, w0 = (1 - t) ** 3, w1 = 3 * (1 - t) ** 2 * t, w2 = 3 * (1 - t) * t * t, w3 = t ** 3; out.push([w0 * P0[0] + w1 * (P0[0] + hk) + w2 * (P1[0] - hk) + w3 * P1[0], w0 * zu + w1 * zu + w2 * car.z + w3 * car.z]); }
+          out.push([car.x0 + .05, car.z]); out.src = P.src; L[0] = out; });
+        for (let i = laid.length - 1; i >= 0; i--) { const P = laid[i][0]; if (!flat(P) || rows.some(r => r[0] === P)) continue;
+          const [x0, x1] = xs(P), same = rows.filter(r => Math.abs(r[0][0][1] - P[0][1]) < .4); if (!same.length) continue;
+          const z = same.reduce((m, r) => Math.abs(r[0][0][1] - P[0][1]) < Math.abs(m - P[0][1]) ? r[0][0][1] : m, same[0][0][0][1]);
+          const cov = same.filter(r => Math.abs(r[0][0][1] - z) < .01).map(r => xs(r[0])).sort((a, b) => a[0] - b[0]);
+          let gaps = [[x0, x1]]; cov.forEach(([a, b]) => { gaps = gaps.flatMap(([g0, g1]) => b <= g0 || a >= g1 ? [[g0, g1]] : [[g0, Math.min(g1, a)], [Math.max(g0, b), g1]].filter(([u, v]) => v - u > .05)); });
+          const keep = gaps.map(([u, v]) => { const p = [[u - .02, z], [v + .02, z]]; p.src = P.src; return [p, laid[i][1], laid[i][2]]; });
+          laid.splice(i, 1, ...keep); }
+      }
+      if (exShop && drawnRails.length) {
+        // Hayward Shop: one centre line per track, taken from the 2D map's own lines (a rail pair's middle, a row's car boxes, a
+        // route the 2D draws as one line); each track is then built whole: one bed, two continuous rails at one gauge, sleepers square to it
+        const sbb = box(root.querySelector(".map-svg"));
+        const cen = [...root.querySelectorAll(".map-svg path.trk")].filter(own).map(e => { const L = e.getTotalLength(), n = Math.max(2, Math.ceil(L / 2)), M = e.getCTM(), o = [];
+          for (let i = 0; i <= n; i++) { const p = e.getPointAtLength(L * i / n), q = new DOMPoint(p.x, p.y).matrixTransform(M); o.push([sbb.x + q.x, sbb.y + q.y]); } return o; });
+        const cut = (a, b, R) => { let t0 = 0, t1 = 1; const dx = b[0] - a[0], dz = b[1] - a[1];
+          for (const [pp, qq] of [[-dx, a[0] - R.l], [dx, R.r - a[0]], [-dz, a[1] - R.t], [dz, R.b - a[1]]]) {
+            if (pp === 0) { if (qq < 0) return null; continue; } const t = qq / pp; if (pp < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; } }
+          return t1 - t0 > 1e-6 ? [[a[0] + dx * t0, a[1] + dz * t0], [a[0] + dx * t1, a[1] + dz * t1]] : null; };
+        const under = [];                                       // the track under each car box (the 2D hides its rails there)
+        cells.forEach(e => { const b = e._b; if (!b || !inside(b)) return; const R = { l: b.x, r: b.x + b.w, t: b.y, b: b.y + b.h }; let best = null;
+          cen.forEach(pts => { const pc = []; for (let i = 1; i < pts.length; i++) { const c = cut(pts[i - 1], pts[i], R); if (!c) continue; if (!pc.length) pc.push(c[0]); pc.push(c[1]); }
+            let L = 0; for (let i = 1; i < pc.length; i++) L += Math.hypot(pc[i][0] - pc[i - 1][0], pc[i][1] - pc[i - 1][1]); if (pc.length > 1 && (!best || L > best.L)) best = { L, pc }; });
+          if (best && best.L > b.w * .5) under.push(best.pc); });
+        // Hayward Shop 3D: the 2D map's lines -> one centre line per track (map px). lines: [[x,y]...], boxes: centre pieces under car boxes
+        // Hayward Shop 3D: the 2D map's lines -> one centre line per track (map px). lines: [[x,y]...], boxes: centre pieces under car boxes
+        function hyTracks(lines0, boxes, opt) {
+          opt = opt || {}; const FAR = opt.far === false ? 18 : 40, REACH = opt.far === false ? 12 : 30;
+          const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+          const len = p => { let s = 0; for (let i = 1; i < p.length; i++) s += D(p[i], p[i - 1]); return s; };
+          const rs = (p, st) => { const o = [p[0].slice()]; let acc = 0; for (let k = 1; k < p.length; k++) { let a = p[k - 1]; const b = p[k]; let d = D(a, b);
+              while (acc + d >= st) { const t = (st - acc) / d; a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; d = D(a, b); o.push(a); acc = 0; } acc += d; }
+            if (D(o[o.length - 1], p[p.length - 1]) > .3) o.push(p[p.length - 1].slice()); return o; };
+          const tg = (p, i) => { const a = p[Math.max(0, i - 2)], b = p[Math.min(p.length - 1, i + 2)], d = D(a, b) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+          // 1. lines once each (the 2D draws some twice)
+          const lines = [];
+          lines0.forEach(p => { if (len(p) < 2) return; const L = len(p);
+            if (lines.some(q => Math.abs(len(q) - L) < 2 && ((D(q[0], p[0]) < 1.5 && D(q[q.length - 1], p[p.length - 1]) < 1.5) || (D(q[0], p[p.length - 1]) < 1.5 && D(q[q.length - 1], p[0]) < 1.5)))) return;
+            lines.push(rs(p, 1)); });
+          // 2. the partner rail of every point: a parallel line a rail gauge away (9-18 px)
+          const part = lines.map((A, ai) => A.map((p, i) => { const t = tg(A, i); let best = null;
+            lines.forEach((B, bi) => { if (bi === ai) return; B.forEach((q, j) => { const dx = q[0] - p[0], dy = q[1] - p[1]; if (Math.abs(dx) > 20 || Math.abs(dy) > 20) return;
+              const al = Math.abs(dx * t[0] + dy * t[1]), pe = Math.abs(dx * t[1] - dy * t[0]); if (al > 1.5 || pe < 9 || pe > 18) return;
+              const u = tg(B, j); if (Math.abs(t[0] * u[0] + t[1] * u[1]) < .985) return; const sc = Math.abs(pe - 13.5) + al; if (!best || sc < best.sc) best = { sc, bi, j }; }); });
+            return best; }));
+          // 3. a rail pair is one track down its middle (taken from the rail of the pair that covers more of it)
+          const pieces = boxes.map(b => ({ p: b.slice(), box: 1 })), cov = new Map();
+          part.forEach((pa, ai) => pa.forEach(x => { if (x) { const k = ai + "," + x.bi; cov.set(k, (cov.get(k) || 0) + 1); } }));
+          if (opt.minRun) part.forEach((pa, ai) => pa.forEach((x, i) => { if (x && Math.min(cov.get(ai + "," + x.bi) || 0, cov.get(x.bi + "," + ai) || 0) < opt.minRun) pa[i] = null; }));   // lines close together only briefly are two tracks
+          const singles = [];
+          lines.forEach((A, ai) => { let run = [], srun = [], rb = -1;
+            const fl = () => { if (run.length > 2) pieces.push({ p: run, mid: 1 }); run = []; }, fs = () => { if (srun.length > 3) singles.push(srun); srun = []; };
+            A.forEach((p, i) => { const x = part[ai][i];
+              if (x) { fs(); const mine = (cov.get(ai + "," + x.bi) || 0), his = (cov.get(x.bi + "," + ai) || 0);
+                if (mine > his || (mine === his && ai < x.bi)) { if (rb !== x.bi) fl(); rb = x.bi; const q = lines[x.bi][x.j]; run.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); } else fl(); }
+              else { fl(); srun.push(p); } });
+            fl(); fs(); });
+          // 4. a single line beside a track (one rail of it shown) is that track: moved onto its centre; any other single line is a track of its own
+          // a straight piece also counts a little past its ends (a rail stub beside a track tag carries the track on)
+          const centres = pieces.map(x => { const p = x.p, e = (k) => { const a = k ? p[p.length - 1] : p[0], b = k ? p[Math.max(0, p.length - 8)] : p[Math.min(p.length - 1, 7)], d = D(a, b) || 1;
+              return Array.from({ length: 40 }, (_, i) => [a[0] + (a[0] - b[0]) / d * (i + 1), a[1] + (a[1] - b[1]) / d * (i + 1)]); };
+            const lv = Math.abs(p[p.length - 1][1] - p[0][1]) < Math.abs(p[p.length - 1][0] - p[0][0]) * .09;   // a row carries on straight; a lead may curve away
+            return { p: p.length > 3 && len(p) > 10 ? e(0).reverse().concat(p, e(1)) : p, row: lv }; });
+          singles.forEach(s => { let best = null;
+            centres.forEach(c => { let n = 0, sx = 0, sy = 0;
+              s.forEach((p, i) => { const t = tg(s, i); let m = null; c.p.forEach(q => { const d = D(p, q); if (d < 20 && (!m || d < m.d)) m = { d, q }; }); if (!m) return;
+                const dx = m.q[0] - p[0], dy = m.q[1] - p[1], pe = Math.abs(dx * t[1] - dy * t[0]), al = Math.abs(dx * t[0] + dy * t[1]);
+                if (pe >= 2.5 && pe <= 18 && al < 1.5) { n++; sx += dx; sy += dy; } });
+              if (n >= s.length * .6 && (!best || n > best.n)) best = { n, ox: sx / n, oy: sy / n, row: c.row }; });
+            if (best && opt.keepSingles && !best.row) pieces.push({ p: s, single: 2 }); else if (best) { if (best.row) pieces.push({ p: s.map(p => [p[0] + best.ox, p[1] + best.oy]), single: 1 }); }   // beside a lead: one rail of it, already laid
+            else if (len(s) >= (opt.keepSingles ? 6 : 14)) pieces.push({ p: s, single: 2 }); });   // a scrap of a line alone is not a track
+          // 5. join pieces end to end where one carries on from the other (gaps between boxes, a rail drawn in parts)
+          const endDir = (p, k) => { const a = k ? p[p.length - 1] : p[0], b = k ? p[Math.max(0, p.length - 6)] : p[Math.min(p.length - 1, 5)], d = D(a, b) || 1; return [(a[0] - b[0]) / d, (a[1] - b[1]) / d]; };
+          let P = pieces.filter(x => { if (x.box) return true; const p = x.p, L = len(p), lv = Math.abs(p[p.length - 1][1] - p[0][1]) < Math.abs(p[p.length - 1][0] - p[0][0]) * .09;
+              return x.single === 1 ? L >= 6 : x.mid ? L >= 5 : L >= (lv || opt.keepSingles ? 5 : 15); }).map(x => rs(x.p, 1)).filter(p => p.length > 1);   // scraps at a junction are not track
+          // a piece lying along another (a pair's middle over a box's piece) is the same track: the shorter goes
+          const along = (a, b) => a.every(p => b.some(q => D(p, q) < 2.5));
+          P = P.filter((a, i) => !P.some((b, j) => j !== i && len(b) >= len(a) && (len(b) > len(a) || j < i) && along(a, b)));
+          const join = () => { for (let pass = 0; pass < 2000; pass++) {
+            let best = null;
+            P.forEach((A, i) => [0, 1].forEach(ka => { const ea = ka ? A[A.length - 1] : A[0], da = endDir(A, ka);
+              P.forEach((B, j) => { if (j === i) return; [0, 1].forEach(kb => { const eb = kb ? B[B.length - 1] : B[0], db = endDir(B, kb);
+                const dx = eb[0] - ea[0], dy = eb[1] - ea[1], d = Math.hypot(dx, dy); if (d > FAR) return;
+                const dot = da[0] * db[0] + da[1] * db[1];
+                const fw = dx * da[0] + dy * da[1], lat = Math.abs(dx * da[1] - dy * da[0]), lat2 = Math.abs(dx * db[1] - dy * db[0]);
+                if (d <= 18) { if (dot > -.9 || fw < -4 || Math.max(lat, lat2) > 4) return; }          // the two ends face each other
+                else if (fw / d < .92 || -(dx * db[0] + dy * db[1]) / d < .92 || Math.max(lat, lat2) > (dot < -.99 ? 4 : 10)) return;   // parallel ends set apart sideways are two tracks                   // further apart: each end points at the other (a bend between them)
+                const sc = d + lat * 2; if (!best || sc < best.sc) best = { sc, i, j, ka, kb }; }); }); }));
+            if (!best) break;
+            let A = P[best.i], B = P[best.j]; if (!best.ka) A = A.slice().reverse(); if (best.kb) B = B.slice().reverse();
+            const ea = A[A.length - 1], da = endDir(A, 1); B = B.filter(q => (q[0] - ea[0]) * da[0] + (q[1] - ea[1]) * da[1] > .5);   // an overlap is trimmed
+            const M = A.concat(B); P = P.filter((_, k) => k !== best.i && k !== best.j); P.push(rs(M, 1));
+          } };
+          join();
+          // 6. a loose end that runs into another track meets it (a branch leaving a track)
+          P.forEach((A, i) => [0, 1].forEach(ka => { if (len(A) < 20) return; const ea = ka ? A[A.length - 1] : A[0], da = endDir(A, ka); let best = null;
+            P.forEach((B, j) => { if (j === i) return; B.forEach(q => { const dx = q[0] - ea[0], dy = q[1] - ea[1], d = Math.hypot(dx, dy); if (d < .8 || d > REACH) return;
+              if ((dx * da[0] + dy * da[1]) / d < (d > 12 ? .9 : .8)) return; if (!best || d < best.d) best = { d, q }; }); });
+            if (best) { if (ka) A.push(best.q.slice()); else A.unshift(best.q.slice()); } }));
+          // a branch that runs beside the track it leaves for a few px meets it where it departs (no doubled track, no small loops)
+          P = P.map(p => rs(p, 1));
+          for (let it = 0; it < 3; it++) P.forEach((_, i) => [0, 1].forEach(ka => {
+            const A = P[i]; let B = null, cnt = 0; const pts = ka ? A.slice().reverse() : A;
+            for (let k = 0; k < pts.length; k++) { const p = pts[k]; let hit = null;
+              P.forEach((Q, j) => { if (j === i || hit) return; if (Q.some(q => D(p, q) < 4)) hit = j; });
+              if (hit === null) break; if (B === null) B = hit; if (hit !== B) break; cnt = k; }
+            if (B !== null && cnt >= 4 && cnt < pts.length - 4) { const keep = pts.slice(cnt); const q = P[B].reduce((m, x) => D(x, keep[0]) < D(m, keep[0]) ? x : m);
+              const nw = [q.slice()].concat(keep.filter(x => D(x, q) > 1.5)); P[i] = ka ? nw.reverse() : nw; } }));
+          join();                                                                     // a branch trimmed back to where another track ends carries that track on
+          // a track lying along another one is that one
+          P = P.filter((a, i) => !P.some((b, j) => j !== i && (len(b) > len(a) || (len(b) === len(a) && j < i)) && a.filter(p => b.some(q => D(p, q) < 3)).length > a.length * .85));
+          return P.filter(p => len(p) >= 15);
+        }
+        // smooth a centre line: straight runs stay straight, bends become even curves; the ends stay where they are
+        function hySmooth(p) {
+          const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+          const dp = (P, e) => { if (P.length < 3) return P; const a = P[0], b = P[P.length - 1], L = D(a, b) || 1e-9; let m = -1, k = 0;
+            for (let i = 1; i < P.length - 1; i++) { const d = Math.abs((P[i][0] - a[0]) * (b[1] - a[1]) - (P[i][1] - a[1]) * (b[0] - a[0])) / L; if (d > m) { m = d; k = i; } }
+            return m <= e ? [a, b] : dp(P.slice(0, k + 1), e).slice(0, -1).concat(dp(P.slice(k), e)); };
+          const R = 6, q = p.map((x, i) => { if (i < 1 || i > p.length - 2) return x; const r = Math.min(R, i, p.length - 1 - i); let sx = 0, sy = 0; for (let k = -r; k <= r; k++) { sx += p[i + k][0]; sy += p[i + k][1]; } return [sx / (2 * r + 1), sy / (2 * r + 1)]; });
+          const K = dp(q, 1.2); if (K.length < 3) return K;
+          // centripetal Catmull-Rom through the kept points
+          const out = [K[0]];
+          for (let i = 0; i < K.length - 1; i++) {
+            const p0 = K[Math.max(0, i - 1)], p1 = K[i], p2 = K[i + 1], p3 = K[Math.min(K.length - 1, i + 2)];
+            const t01 = Math.sqrt(D(p0, p1)) || 1e-4, t12 = Math.sqrt(D(p1, p2)) || 1e-4, t23 = Math.sqrt(D(p2, p3)) || 1e-4;
+            const m1 = [0, 1].map(c => (p2[c] - p1[c]) + t12 * ((p1[c] - p0[c]) / t01 - (p2[c] - p0[c]) / (t01 + t12)));
+            const m2 = [0, 1].map(c => (p2[c] - p1[c]) + t12 * ((p3[c] - p2[c]) / t23 - (p3[c] - p1[c]) / (t12 + t23)));
+            const n = Math.max(1, Math.ceil(D(p1, p2) / 1.5));
+            for (let s = 1; s <= n; s++) { const t = s / n, t2 = t * t, t3 = t2 * t, h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+              out.push([0, 1].map(c => h00 * p1[c] + h10 * m1[c] + h01 * p2[c] + h11 * m2[c])); }
+          }
+          return out;
+        }
+        // a branch meets the track it leaves as a switch does: it curves in tangent to that track and runs on along it, so its rails
+        // run into the other track's rails instead of stopping across them
+        function hySwitch(T, opt) {
+          const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+          if (opt && opt.resample) T = T.map(p => { const o = [p[0]]; for (let k = 1; k < p.length; k++) { const a = p[k - 1], b = p[k], n = Math.max(1, Math.ceil(D(a, b))); for (let s = 1; s <= n; s++) o.push([a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n]); } return o; });
+          const at = (p, i) => { const a = p[Math.max(0, i - 2)], b = p[Math.min(p.length - 1, i + 2)], d = D(a, b) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+          return T.map((A, i) => { let p = A.slice();
+            [0, 1].forEach(ka => { if (ka) p.reverse();                       // work on the start of p
+              const e = p[0]; let hit = null;
+              T.forEach((B, j) => { if (j === i) return; B.forEach((q, k) => { const d = D(q, e); if (d < 2 && (!hit || d < hit.d)) hit = { d, j, k }; }); });
+              if (hit) { const B = T[hit.j];
+                // the branch comes in along -u (u: from the junction into the branch)
+                let back = 1; while (back < p.length - 1 && D(p[back], e) < 22) back++;
+                const u = [p[Math.min(back, p.length - 1)][0] - e[0], p[Math.min(back, p.length - 1)][1] - e[1]], ul = Math.hypot(u[0], u[1]) || 1; u[0] /= ul; u[1] /= ul;
+                let t = at(B, hit.k); const dir = (t[0] * u[0] + t[1] * u[1]) > 0 ? -1 : 1;   // run along B away from the branch side
+                if (Math.abs(t[0] * u[0] + t[1] * u[1]) > .985) { if (ka) p.reverse(); return; }        // already running along it
+                // points on B from the junction, the way the branch heads
+                const run = []; let k = hit.k, s = 0; while (k >= 0 && k < B.length && s < 26) { run.push(B[k]); const n = k + dir; if (n < 0 || n >= B.length) break; s += D(B[k], B[n]); k = n; }
+                if (run.length < 3) { if (ka) p.reverse(); return; }
+                const m = run.findIndex((q, z) => z && D(q, run[0]) >= 14), J = run[m > 0 ? m : run.length - 1], tj = [J[0] - run[Math.max(0, (m > 0 ? m : run.length - 1) - 2)][0], J[1] - run[Math.max(0, (m > 0 ? m : run.length - 1) - 2)][1]];
+                const tl = Math.hypot(tj[0], tj[1]) || 1; tj[0] /= tl; tj[1] /= tl;
+                const P0 = p[back], d0 = [-u[0], -u[1]], L = D(P0, J) * .45;
+                const c1 = [P0[0] + d0[0] * L, P0[1] + d0[1] * L], c2 = [J[0] - tj[0] * L, J[1] - tj[1] * L], cur = [];
+                for (let z = 20; z >= 0; z--) { const w = z / 20, a = (1 - w) ** 3, b = 3 * (1 - w) ** 2 * w, c = 3 * (1 - w) * w * w, d = w ** 3;
+                  cur.push([a * P0[0] + b * c1[0] + c * c2[0] + d * J[0], a * P0[1] + b * c1[1] + c * c2[1] + d * J[1]].map((v, ci) => v)); }
+                // cur runs J -> P0 (z from 20 to 0 means w from 1 to 0): reverse order so the start is J side
+                const tail = run.slice((m > 0 ? m : run.length - 1) + 1).reverse();      // on along B past J, so the rails overlap B's
+                p = tail.concat(cur, p.slice(back + 1));
+              }
+              if (ka) p.reverse(); });
+            return p; });
+        }
+        const G = .165, TIE = .17, tieAt = new Map(), tk = (x, z) => Math.round(x / .25) + "," + Math.round(z / .25);
+        const rsW = (p, st) => { const o = [p[0]]; let acc = 0; for (let k = 1; k < p.length; k++) { let a = p[k - 1]; const b = p[k]; let d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            while (acc + d >= st) { const t = (st - acc) / d; a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; d = Math.hypot(b[0] - a[0], b[1] - a[1]); o.push(a); acc = 0; } acc += d; }
+          if (Math.hypot(o[o.length - 1][0] - p[p.length - 1][0], o[o.length - 1][1] - p[p.length - 1][1]) > .01) o.push(p[p.length - 1]); return o; };
+        // Concord Shop 3D: the map's own route centre lines (authored with the 2D map) are the track; the 2D lines no centre line
+        // covers (S-4, RRBP leads, ...) are added as their own tracks, their loose ends run onto the route they meet
+        function cyRoutes(cen, rails2d, cellsN) {
+          const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+          const segD = (p, c) => { let m = 1e9; for (let i = 1; i < c.length; i++) { const a = c[i - 1], q = c[i], dx = q[0] - a[0], dy = q[1] - a[1], L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)); m = Math.min(m, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)); } return m; };
+          const C = cen.map(c => { const o = [c[0].slice()]; for (let k = 1; k < c.length; k++) { const a = c[k - 1], b = c[k], n = Math.max(1, Math.ceil(D(a, b))); for (let s = 1; s <= n; s++) o.push([a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n]); } return o; });
+          /* ---- the 2D drawing decides where the routes of the big junction run (3D only; the 2D map and its data are not touched) ---- */
+          const conn = []; let railsU = rails2d;
+          try {
+            cellsN = cellsN || [];
+            const cell1 = n => cellsN.filter(c => c.name === n).sort((a, b) => a.x - b.x);
+            const res = p => { const o = [p[0].slice()]; for (let k = 1; k < p.length; k++) { const a = p[k - 1], b = p[k], n = Math.max(1, Math.ceil(D(a, b))); for (let s2 = 1; s2 <= n; s2++) o.push([a[0] + (b[0] - a[0]) * s2 / n, a[1] + (b[1] - a[1]) * s2 / n]); } return o; };
+            const bez = (P0, d0, P1, d1, h0, h1) => { const c1 = [P0[0] + d0[0] * h0, P0[1] + d0[1] * h0], c2 = [P1[0] - d1[0] * h1, P1[1] - d1[1] * h1], o = [];
+              for (let s2 = 0; s2 <= 24; s2++) { const w = s2 / 24, a0 = (1 - w) ** 3, a1 = 3 * (1 - w) ** 2 * w, a2 = 3 * (1 - w) * w * w, a3 = w ** 3; o.push([a0 * P0[0] + a1 * c1[0] + a2 * c2[0] + a3 * P1[0], a0 * P0[1] + a1 * c1[1] + a2 * c2[1] + a3 * P1[1]]); } return o; };
+            const unit = (a, b) => { const d = D(a, b) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+            const through = c => C.findIndex(A => A.some(p => Math.abs(p[0] - (c.x + c.w / 2)) < 2 && Math.abs(p[1] - (c.y + c.h / 2)) < 3));
+            const onX = (A, x, yb) => { let m = null; A.forEach(p => { if (Math.abs(p[1] - yb) < 8 && (!m || Math.abs(p[0] - x) < Math.abs(m[0] - x))) m = p; }); return m; };
+            const boxD = (p, c) => Math.hypot(Math.max(c.x - p[0], 0, p[0] - c.x - c.w), Math.max(c.y - p[1], 0, p[1] - c.y - c.h));
+            const R = rails2d.flat();
+            // TF-04 LEAD ends where the 2D draws its rails end: it does not run on into the transfer row ({3252})
+            const ps = cell1("PSYT")[0];
+            if (ps) { const i = through(ps); if (i >= 0) { const A = C[i]; if (A[0][0] > A[A.length - 1][0]) A.reverse();
+              const i1 = A.findIndex(p => p[0] >= ps.x && Math.abs(p[1] - (ps.y + ps.h / 2)) < 3); let i0 = -1;
+              for (let k = i1; k > 30; k--) { const t = unit(A[k - 4], A[k]), t2 = unit(A[k - 24], A[k - 20]); if (t[0] * t2[0] + t[1] * t2[1] > .9995 && Math.abs(t[1]) > .2) { i0 = k; break; } }   // back on the straight diagonal
+              if (i1 > 0 && i0 > 0) { const t = unit(A[i0 - 20], A[i0]), lead = A.slice(0, i0 + 1); let p = A[i0];
+                for (let s2 = 0; s2 < 90; s2++) { const q = [p[0] + t[0], p[1] + t[1]]; if (!R.some(r => D(r, q) < 8 && (r[0] - q[0]) * t[0] + (r[1] - q[1]) * t[1] > -1)) break; lead.push(q); p = q; }   // on to where the 2D rails stop
+                C[i] = lead; C.push(A.slice(i1)); } } }
+            const b2B = cell1("RRBP-2B")[0], b3A = cell1("RRBP-3A")[0], b3B = cell1("RRBP-3B")[0], rm = cell1("RM"), s5 = cell1("S-5")[0], s8 = cell1("S8")[0], s6 = cell1("S-6")[0];
+            if (b2B && b3A && b3B && rm.length > 1 && s5 && s8 && s6) {
+              const cy2 = b2B.y + b2B.h / 2, rowY = rm[1].y + rm[1].h / 2, Jp = [s5.x - 4, s5.y + s5.h / 2];
+              const i10 = through(b3A), i14 = through(b3B);
+              const i13 = C.findIndex(A => { const a = A[0], b = A[A.length - 1]; return (D(a, Jp) < 14 && Math.abs(b[1] - rowY) < 4) || (D(b, Jp) < 14 && Math.abs(a[1] - rowY) < 4); });
+              // the lead from the junction down to the RM row runs beside its 2D rail and comes in at 4726V (RM-2)
+              const r34 = rails2d.map(r => r[0][1] < r[r.length - 1][1] ? r : r.slice().reverse()).find(r => D(r[0], Jp) < 18 && Math.abs(r[r.length - 1][1] - rm[1].y) < 6 && r[r.length - 1][0] > rm[1].x && r[r.length - 1][0] < rm[1].x + rm[1].w);
+              if (i13 >= 0 && r34) { const L = res(r34), off = L.map((p, i) => { const t = unit(L[Math.max(0, i - 2)], L[Math.min(L.length - 1, i + 2)]); let n = [t[1], -t[0]]; if (n[0] > 0) n = [-n[0], -n[1]]; return [p[0] + n[0] * 6.5, p[1] + n[1] * 6.5]; }).filter(q => q[1] > Jp[1] + 10);
+                const e = off[off.length - 1], te = unit(off[off.length - 6], e), P1 = [e[0] - 16, rowY];
+                C[i13] = res(hySmooth(res([Jp.slice()].concat(off, bez(e, te, P1, [-1, 0], 6, 8).slice(1), [[P1[0] - 6, rowY]])))); }
+              // RRBP tracks (as the user marked them): two tracks only.
+              //  1) S-1 -> down through v4101 (RRBP-3B) -> round into v4260 (RRBP-3A, the RR-03 row's east end)
+              //  2) the S-5 junction -> down into RRBP-2A (the RR-02 row's east end)
+              // the RRBP-3B row, the RRBP-2B lead and the v4101 crossovers are not laid
+              const b2A = cell1("RRBP-2A")[0], i3 = C.findIndex(A => A.length > 40 && A.some(p => Math.abs(p[0] - (b3B.x - 10)) < 1.5 && Math.abs(p[1] - (b3B.y - 11)) < 4) && Math.min(D(A[0], Jp), D(A[A.length - 1], Jp)) < 10);
+              if (i10 >= 0 && i3 >= 0) { const A = C[i10]; if (A[0][0] > A[A.length - 1][0]) A.reverse();
+                const xE = b3A.x + b3A.w, west = A.filter(p => p[0] <= xE - 1), yA = west[west.length - 1][1], P2 = [xE, yA];
+                const S1 = C[i3].slice(); if (S1[0][0] > S1[S1.length - 1][0]) S1.reverse();
+                const xT = b3B.x - 6, top = onX(S1, xT, b3B.y - 11), M = [b3B.x + b3B.w / 2 + 8, (top[1] + yA) / 2];
+                const up = bez(P2, [1, 0], M, [0, -1], 12, 12).concat(bez(M, [0, -1], top, [-1, 0], 13, 16).slice(1));
+                const lead = S1.filter(p => p[0] < top[0] && p[0] >= top[0] - 6).reverse();   // on along S-1, so the rails run into its rails
+                C[i10] = res(west.concat([P2], up.slice(1), lead)); }
+              if (b2A) { const i11 = C.findIndex(A => A.some(p => Math.abs(p[0] - (b2A.x + b2A.w / 2)) < 2 && Math.abs(p[1] - (b2A.y + b2A.h / 2)) < 4));
+                if (i11 >= 0) { const A = C[i11], e = A.reduce((m2, p) => p[0] > m2[0] ? p : m2), P1 = [b2A.x + b2A.w, e[1]];
+                  C.push(res([[Jp[0] + 2, Jp[1]]].concat(bez(Jp, [-1, 0], P1, [-1, 0], 30, 34), [[P1[0] - 6, P1[1]]]))); } }
+              if (i14 >= 0) C.splice(i14, 1);
+              // {3147} (the S-2 row's east end) joins the S-8 track into 58-1
+              { const s2 = cell1("S-2").pop(), i2 = s2 ? through(s2) : -1, i8 = through(s8);
+                if (i2 >= 0 && i8 >= 0) { const p0 = onX(C[i2], s2.x + s2.w + 2, s2.y + s2.h / 2), p1 = onX(C[i8], s8.x - 3, s8.y + s8.h / 2);
+                  if (p0 && p1) C.push([[p0[0] - 6, p0[1]]].concat(bez(p0, [1, 0], p1, [1, 0], 13, 13), [[p1[0] + 6, p1[1]]])); } }
+              // single 2D lines between the first boxes of the 58, 56 and 55 rows: each is a connecting track of its own
+              const rows = [s8, s6, s5];
+              railsU = rails2d.filter(r => { let len = 0; for (let i = 1; i < r.length; i++) len += D(r[i], r[i - 1]); if (len < 20) return true;
+                const ca = rows.find(c => boxD(r[0], c) <= 10), cb = rows.find(c => boxD(r[r.length - 1], c) <= 10); if (!ca || !cb || ca === cb) return true;
+                if (ca === s8 || cb === s8) return false;                          // 58-1 has no track down to 55-1 (direct, or by S-8): those lines are not laid
+                const L = res(r); [[ca, 0], [cb, 1]].forEach(([c, k]) => { const ri = through(c); if (ri < 0) return; const e = k ? L[L.length - 1] : L[0]; const t = C[ri].reduce((m2, p) => D(p, e) < D(m2, e) ? p : m2);
+                  if (D(t, e) < 22) { if (k) L.push(t.slice()); else L.unshift(t.slice()); } });
+                conn.push(hySmooth(L)); return false; });
+            }
+          } catch (err) { if (typeof console !== "undefined") console.warn("cyRoutes junction", err); }
+          const cenE = C.slice(), covered = p => cenE.some(c => segD(p, c) < 13.5);
+          const rest = []; railsU.forEach(r => { let run = []; const fl = () => { if (run.length > 1) rest.push(run); run = []; }; r.forEach(p => { if (covered(p)) fl(); else run.push(p); }); fl(); });
+          // route ends drawn a few px apart at a junction share one exact point (eased in over 30 px, so no step and no gap in the rails)
+          C.forEach((A, i) => [0, 1].forEach(k => { const e = k ? A[A.length - 1] : A[0]; let best = null;
+            C.forEach((B, j) => { if (j === i || B.length > A.length) return; [B[0], B[B.length - 1]].forEach(q => { const d = D(q, e); if (d > .3 && d < 6.5 && (!best || d < best.d)) best = { d, q }; }); });   // the longer route gives way: a short stub stays straight
+            if (!best) return; const ox = best.q[0] - e[0], oy = best.q[1] - e[1], n = Math.min(A.length - 1, 30);
+            for (let s2 = 0; s2 <= n; s2++) { const w = 1 - s2 / n, f = w * w * (3 - 2 * w), p = A[k ? A.length - 1 - s2 : s2]; p[0] += ox * f; p[1] += oy * f; } }));
+          // a row that starts just past a route it crosses square (the v4478 row and the main vertical) is joined to it by curves, both ways
+          const xw = [];
+          C.forEach((A, i) => [0, 1].forEach(k => { const at = s2 => A[k ? A.length - 1 - s2 : s2]; if (A.length < 60) return;
+            C.forEach((B, j) => { if (j === i || B.length < 40) return; let a = -1, hk = -1, hd = 1.2;
+              for (let s2 = 3; s2 < 22; s2++) B.forEach((q, m) => { const d = D(q, at(s2)); if (d < hd) { hd = d; a = s2; hk = m; } });
+              if (a < 0 || hk < 16 || hk > B.length - 17) return;
+              const X = at(a), In = at(a + 15), tl = D(X, In) || 1, tj = [(In[0] - X[0]) / tl, (In[1] - X[1]) / tl], tb = [(B[hk + 2][0] - B[hk - 2][0]) / 4, (B[hk + 2][1] - B[hk - 2][1]) / 4];
+              if (Math.abs(tj[0] * tb[0] + tj[1] * tb[1]) > .5) return;
+              [1, -1].forEach(dir => { const P0 = B[hk + dir * 15], u = [-tb[0] * dir, -tb[1] * dir], c = [];
+                for (let s2 = 6; s2 >= 1; s2--) c.push(B[hk + dir * (15 + s2)].slice());
+                for (let s2 = 0; s2 <= 24; s2++) { const w = s2 / 24, a0 = (1 - w) ** 3, a1 = 3 * (1 - w) ** 2 * w, a2 = 3 * (1 - w) * w * w, a3 = w ** 3, c1 = [P0[0] + u[0] * 8, P0[1] + u[1] * 8], c2 = [In[0] - tj[0] * 8, In[1] - tj[1] * 8];
+                  c.push([a0 * P0[0] + a1 * c1[0] + a2 * c2[0] + a3 * In[0], a0 * P0[1] + a1 * c1[1] + a2 * c2[1] + a3 * In[1]]); }
+                for (let s2 = 1; s2 <= 6; s2++) c.push(at(a + 15 + s2).slice());
+                xw.push(c); }); }); }));
+          // a route ending square on the middle of another (a T in the line drawing) joins it as a wye: two curves, one each way
+          const wyes = [];
+          C.forEach((A, i) => [0, 1].forEach(k => { if (A.length < 20) return; const e = k ? A[A.length - 1] : A[0];
+            C.forEach((B, j) => { if (j === i) return; let hk = -1, hd = 1.5; B.forEach((q, m) => { const d = D(q, e); if (d < hd) { hd = d; hk = m; } }); if (hk < 16 || hk > B.length - 17) return;
+              const bk = k ? A.length - 15 : 14, P0 = A[bk], u = [(e[0] - P0[0]) / 14, (e[1] - P0[1]) / 14], tb = [(B[hk + 2][0] - B[hk - 2][0]) / 4, (B[hk + 2][1] - B[hk - 2][1]) / 4];
+              if (Math.abs(u[0] * tb[0] + u[1] * tb[1]) > .5) return;                     // already runs along it
+              [1, -1].forEach(dir => { const J = B[hk + dir * 15], tj = [tb[0] * dir, tb[1] * dir], c = [];
+                for (let s = 0; s <= 24; s++) { const w = s / 24, a0 = (1 - w) ** 3, a1 = 3 * (1 - w) ** 2 * w, a2 = 3 * (1 - w) * w * w, a3 = w ** 3, c1 = [P0[0] + u[0] * 7, P0[1] + u[1] * 7], c2 = [J[0] - tj[0] * 7, J[1] - tj[1] * 7];
+                  c.push([a0 * P0[0] + a1 * c1[0] + a2 * c2[0] + a3 * J[0], a0 * P0[1] + a1 * c1[1] + a2 * c2[1] + a3 * J[1]]); }
+                for (let s = 1; s <= 6; s++) c.push(B[hk + dir * (15 + s)].slice());       // on along the route, so the rails run into its rails
+                wyes.push(c); });
+              C[i] = k ? A.slice(0, bk + 1) : A.slice(bk); }); }));
+          // routes that meet end to end overlap a little: no break in the rails where they join
+          C.forEach((A, i) => [0, 1].forEach(k => { const e = k ? A[A.length - 1] : A[0];
+            if (!C.some((B, j) => j !== i && (D(B[0], e) < 1.5 || D(B[B.length - 1], e) < 1.5))) return;
+            const b = k ? A[A.length - 3] : A[2], dl = D(e, b) || 1, x = [e[0] + (e[0] - b[0]) / dl * 2.5, e[1] + (e[1] - b[1]) / dl * 2.5]; if (k) A.push(x); else A.unshift(x); }));
+          C.push(...wyes, ...xw);
+          let X = hyTracks(rest, [], { far: false, minRun: 25, keepSingles: true }).map(hySmooth);
+          X = X.filter(A => A.filter(p => cenE.some(c => segD(p, c) < 20)).length < A.length * .6);   // the outer rail of a route's bend: already that route
+          // a loose end pointing at a route within 14 px runs onto it
+          X.forEach(A => [0, 1].forEach(k => { const e = k ? A[A.length - 1] : A[0], b = k ? A[Math.max(0, A.length - 6)] : A[Math.min(A.length - 1, 5)], dl = D(e, b) || 1, u = [(e[0] - b[0]) / dl, (e[1] - b[1]) / dl];
+            let best = null; C.forEach(c => c.forEach(q => { const d = D(q, e); if (d < .8 || d > 14) return; if (((q[0] - e[0]) * u[0] + (q[1] - e[1]) * u[1]) / d < .6) return; if (!best || d < best.d) best = { d, q }; }));
+            if (best) { if (k) A.push(best.q.slice()); else A.unshift(best.q.slice()); } }));
+          X.push(...conn);
+          const all = hySwitch(C.concat(X), { resample: true });
+          return C.concat(all.slice(C.length));                                   // the authored routes stay exactly as drawn
+        }
+        const hyT = cyShop ? cyRoutes(cen, drawnRails.map(r => r.m), cells.filter(e => e._b).map(e => ({ x: e._b.x, y: e._b.y, w: e._b.w, h: e._b.h, name: e.dataset.track || "" })))   // Concord: the map's own route centre lines, plus the 2D lines they do not cover
+                           : hySwitch(hyTracks(drawnRails.map(r => r.m), under).map(hySmooth));
+        if (cyShop) {                                          // a short stub left past a wye (both of its curves already leave the track there) is not laid: no doubled rails
+          const Dq = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), pl = P => { let s = 0; for (let i = 1; i < P.length; i++) s += Dq(P[i], P[i - 1]); return s; };
+          hyT.forEach((A, ai) => { if (pl(A) < 60) return; const ends = hyT.filter((Q, qi) => qi !== ai && pl(Q) < 60).flatMap(Q => [Q[0], Q[Q.length - 1]]);
+            for (let k = 0; k < 2; k++) { const P = k ? A.slice().reverse() : A; let cut = -1;
+              for (let i = 3; i < P.length && i < 40; i++) { const n = ends.filter(e => Dq(e, P[i]) < 1.5).length; if (n >= 2) { cut = i; break; } }
+              if (cut > 0) { const S = P.slice(0, cut + 1); if (pl(S) < 35) { const R = P.slice(cut); hyT[ai] = k ? R.reverse() : R; A = hyT[ai]; } } } });
+        }
+        { const rowY = id => { const c = cells.filter(e => e.dataset.track === id && e._b); return c.length ? c.reduce((s, e) => s + e._b.y + e._b.h / 2, 0) / c.length : null; };
+          const onRow = (p, y) => p.filter(q => Math.abs(q[1] - y) < 3).length > p.length * .8, yT = rowY("TT"), yS = rowY("S-25");
+          const tt = yT != null && hyT.find(p => onRow(p, yT)), si = yS != null ? hyT.findIndex(p => onRow(p, yS)) : -1;
+          if (tt && si >= 0) { const x0 = Math.min(...tt.map(q => q[0])), s = hyT[si], k = s[0][0] < s[s.length - 1][0];
+            const kept = s.filter(q => q[0] > x0); if (kept.length) { const y0 = kept[k ? 0 : kept.length - 1][1]; if (k) kept.unshift([x0, y0]); else kept.push([x0, y0]); hyT[si] = kept; } } }
+        { const wc = cells.find(e => e.dataset.track === "WT-N" && e._b);
+          if (wc) { const cy = wc._b.y + wc._b.h / 2, cx = wc._b.x + wc._b.w / 2, wt = hyT.reduce((m, p) => { const n = p.filter(q => Math.abs(q[1] - cy) < 3 && q[0] >= wc._b.x && q[0] <= wc._b.x + wc._b.w).length; return n > m.n ? { n, p } : m; }, { n: 0, p: null }).p;
+            if (wt) for (let i = hyT.length - 1; i >= 0; i--) { const p = hyT[i]; if (p === wt) continue;
+              const onWT = q => wt.some(w => Math.hypot(w[0] - q[0], w[1] - q[1]) < 3), a = p[0], b = p[p.length - 1];
+              const up = (onWT(a) && b[1] < cy - 10 && !onWT(b)) || (onWT(b) && a[1] < cy - 10 && !onWT(a));
+              if (up && Math.max(...p.map(q => q[1])) <= cy + 3) hyT.splice(i, 1); }
+            // and the WT-N row itself ends at the v4588 car: its curve on to ST-1 is not laid
+            const wi = wt ? hyT.indexOf(wt) : -1, x0 = wc._b.x;
+            if (wi >= 0) { const cut = wt.filter(q => q[0] < x0), onCut = q => cut.some(w => Math.hypot(w[0] - q[0], w[1] - q[1]) < 3);
+              for (let i = hyT.length - 1; i >= 0; i--) { const p = hyT[i]; if (p === wt) continue; const a = p[0], b = p[p.length - 1];
+                const atRow = q => onCut(q) || (Math.abs(q[1] - cy) < 6 && q[0] < x0 && q[0] > x0 - 45);
+                if ((atRow(a) && b[1] < cy - 10) || (atRow(b) && a[1] < cy - 10)) hyT.splice(i, 1); }        // the route from the v4588 row up to ST-1
+              const wi2 = hyT.indexOf(wt), k = wt[0][0] < wt[wt.length - 1][0], kept = wt.filter(q => q[0] >= x0);
+              if (kept.length) { const y0 = kept[k ? 0 : kept.length - 1][1]; let xm = -1e9, lead = null, li = 0;
+                hyT.forEach(p => { if (p === wt) return; for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i]; if ((a[1] - y0) * (b[1] - y0) > 0 || a[1] === b[1]) continue;
+                  const x = a[0] + (b[0] - a[0]) * (y0 - a[1]) / (b[1] - a[1]); if (x < x0 - 2 && x > xm) { xm = x; lead = p; li = i; } } });
+                let cur = [[x0, y0]];
+                if (lead && xm > x0 - 60) {                                                  // a turnout: the row curves gently onto the nearest track to its left
+                  const dn = lead[li][1] > lead[li - 1][1] ? 1 : -1;                          // along the lead, the way it runs down (away from ST-1)
+                  let j = dn > 0 ? li : li - 1; while (j > 0 && j < lead.length - 1 && lead[j][1] < y0 + 16) j += dn;
+                  const J = lead[j], Jn = lead[Math.max(0, Math.min(lead.length - 1, j - dn * 3))], tl = Math.hypot(J[0] - Jn[0], J[1] - Jn[1]) || 1, tj = [(J[0] - Jn[0]) / tl, (J[1] - Jn[1]) / tl];
+                  const P0 = [x0, y0], L = Math.hypot(J[0] - P0[0], J[1] - P0[1]) * .5, c1 = [P0[0] - L, P0[1]], c2 = [J[0] - tj[0] * L, J[1] - tj[1] * L];
+                  cur = []; for (let s = 0; s <= 30; s++) { const w = s / 30, a = (1 - w) ** 3, bb = 3 * (1 - w) ** 2 * w, c = 3 * (1 - w) * w * w, d = w ** 3;
+                    cur.push([a * P0[0] + bb * c1[0] + c * c2[0] + d * J[0], a * P0[1] + bb * c1[1] + c * c2[1] + d * J[1]]); }
+                  for (let s = 1, m = j + dn; s <= 8 && m >= 0 && m < lead.length; s++, m += dn) cur.push(lead[m].slice());   // on along the lead, so the rails run into its rails
+                }
+                hyT[wi2] = k ? cur.slice().reverse().concat(kept) : kept.concat(cur); } } } }
+        if (hyShop) {                                          // Hayward Shop: a short link that carries a lead on down to a row is one smooth curve with that lead (no kink, no stub past the join)
+          const Dq = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), pl = p => { let s = 0; for (let i = 1; i < p.length; i++) s += Dq(p[i], p[i - 1]); return s; };
+          for (let ai = hyT.length - 1; ai >= 0; ai--) { const A = hyT[ai]; if (!A || pl(A) > 120 || pl(A) < 40) continue; let done = false;
+            [0, 1].forEach(ka => { if (done) return; const e1 = ka ? A[A.length - 1] : A[0], e2 = ka ? A[0] : A[A.length - 1];
+              hyT.forEach((B, bi) => { if (done || bi === ai || B.length < 60) return;
+                [0, 1].forEach(kb => { if (done) return; const Bo = kb ? B : B.slice().reverse();          // Bo ends at the end we look at
+                  let k = -1; for (let i = Bo.length - 1; i >= Bo.length - 40; i--) if (Dq(Bo[i], e1) < 5) { k = i; break; } if (k < 0) return;
+                  let C = null, ck = -1; hyT.forEach((Q, qi) => { if (qi === ai || qi === bi || C) return; Q.forEach((q, i) => { if (ck < 0 && Dq(q, e2) < 3 && i > 20 && i < Q.length - 20) { C = Q; ck = i; } }); }); if (!C) return;
+                  const k0 = Math.max(10, k - 14), P0 = Bo[k0], d0 = [(P0[0] - Bo[k0 - 8][0]), (P0[1] - Bo[k0 - 8][1])], l0 = Math.hypot(d0[0], d0[1]) || 1;
+                  let tc = [C[ck + 5][0] - C[ck - 5][0], C[ck + 5][1] - C[ck - 5][1]]; const lc = Math.hypot(tc[0], tc[1]) || 1; tc = [tc[0] / lc, tc[1] / lc];
+                  const sg = (e2[0] - P0[0]) * tc[0] + (e2[1] - P0[1]) * tc[1] > 0 ? 1 : -1, J = C[Math.max(0, Math.min(C.length - 1, ck + sg * 10))], Lh = Dq(P0, J) * .42, cur = [];
+                  const c1 = [P0[0] + d0[0] / l0 * Lh, P0[1] + d0[1] / l0 * Lh], c2 = [J[0] - tc[0] * sg * Lh, J[1] - tc[1] * sg * Lh];
+                  for (let s2 = 1; s2 <= 40; s2++) { const w = s2 / 40, a0 = (1 - w) ** 3, a1 = 3 * (1 - w) ** 2 * w, a2 = 3 * (1 - w) * w * w, a3 = w ** 3; cur.push([a0 * P0[0] + a1 * c1[0] + a2 * c2[0] + a3 * J[0], a0 * P0[1] + a1 * c1[1] + a2 * c2[1] + a3 * J[1]]); }
+                  for (let s2 = 1; s2 <= 6; s2++) { const q = C[ck + sg * (10 + s2)]; if (q) cur.push(q.slice()); }                      // on along the row, so the rails run into its rails
+                  const nb = Bo.slice(0, k0 + 1).concat(cur); hyT[bi] = kb ? nb : nb.reverse(); hyT.splice(ai, 1); done = true; }); }); }); }
+        }
+        hyT.forEach((tp, ti) => {
+          const Wp = rsW(tp.map(p => [wx(p[0]), wz(p[1])]), .06); if (Wp.length < 2) return;
+          bedStrip(beds, Wp, G + .14, .05, .004, .07);
+          strip(rails, offset(Wp, G), .022, .1, .05); strip(rails, offset(Wp, -G), .022, .1, .05);
+          // sleepers: one every TIE along the track, square to its local direction; where two tracks meet, the first one's sleepers serve
+          let s = 0, next = TIE / 2;
+          for (let i = 1; i < Wp.length; i++) { const a = Wp[i - 1], b = Wp[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-6) continue;
+            while (next <= s + L) { const t = (next - s) / L, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+              const p0 = Wp[Math.max(0, i - 3)], p1 = Wp[Math.min(Wp.length - 1, i + 2)], ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+              let clash = false; const cx = Math.round(x / .25), cz = Math.round(z / .25);
+              for (let u = -1; u <= 1 && !clash; u++) for (let v = -1; v <= 1 && !clash; v++) (tieAt.get((cx + u) + "," + (cz + v)) || []).forEach(q => { if (q[2] !== ti && Math.hypot(q[0] - x, q[1] - z) < .22) clash = true; });
+              if (!clash) { ties.push([x, z, ang, G * 1.6]); const k = tk(x, z); (tieAt.get(k) || tieAt.set(k, []).get(k)).push([x, z, ti]); }
+              next += TIE; }
+            s += L; }
+        });
+      } else if (authored && drawnRails.length) {
         // a copied map: the track is the original screen's own rails; a centre line only adds track where the screen draws none (inside a car box)
         const grid = new Map(), key = (x, z) => Math.round(x / .5) + "," + Math.round(z / .5);
         drawnRails.forEach((r, ri) => r.forEach(p => { const k = key(p[0], p[1]); (grid.get(k) || grid.set(k, []).get(k)).push([p[0], p[1], ri]); }));
         const nearRail = (x, z, r, skip) => { let best = null; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) (grid.get((Math.round(x / .5) + a) + "," + (Math.round(z / .5) + b)) || []).forEach(q => { if (q[2] === skip) return; const d = Math.hypot(q[0] - x, q[1] - z); if (d < r && (!best || d < best.d)) best = { d, q }; }); return best; };
         const GAUGE = .35;                                                     // a rail pair of the drawing, about 12px apart, in world units
-        // each rail pair of the drawing becomes one track along its centre line; a rail with no partner beside it is not track
         drawnRails.forEach((r, ri) => {
           if (r.length < 2) return;
-          let run = []; const flush = () => { if (run.length > 1) layTrack(run, TRACK_HW, 0); run = []; };
-          for (let i = 0; i < r.length; i++) {
-            const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, [x, z] = r[i];
-            const m = [nearRail(x - uz * GAUGE, z + ux * GAUGE, GAUGE * .45, ri), nearRail(x + uz * GAUGE, z - ux * GAUGE, GAUGE * .45, ri)].filter(q => q && q.q[2] > ri)[0];   // the pair is laid once, from its lower-numbered rail
-            if (m) run.push([(x + m.q[0]) / 2, (z + m.q[1]) / 2]); else flush();
+          strip(rails, r, .022, .1, .05);
+          for (let i = 0; i < r.length - 1; i++) {
+            const [ax, az] = r[i], [bx, bz] = r[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-4) continue;
+            const ux = (bx - ax) / L, uz = (bz - az) / L, ang = Math.atan2(uz, ux), n = Math.max(1, Math.floor(L / .3));
+            for (let k = 0; k < n; k++) { const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+              // the partner rail on the left of this one: sleepers and ballast span the pair
+              const m = nearRail(x - uz * GAUGE, z + ux * GAUGE, GAUGE * .45, ri); if (!m) continue;
+              const cx = (x + m.q[0]) / 2, cz = (z + m.q[1]) / 2, hw = Math.hypot(m.q[0] - x, m.q[1] - z) / 2 + .06;
+              ties.push([cx, cz, ang, hw]); }
           }
-          flush();
         });
+        drawnRails.forEach(r => { if (r.length > 1) bedStrip(beds, r, GAUGE * .62, .05, .004, .07); });
         // centre lines where the screen hides the rails (inside a car box) still get track
         laid.forEach(([pts, hw, lite]) => { let run = []; const flush = () => { if (run.length > 1) layTrack(run, hw, lite); run = []; };
           for (let i = 0; i < pts.length; i++) { const p = pts[i]; if (nearRail(p[0], p[1], GAUGE * .9, -1)) { if (run.length) { run.push(p); flush(); } } else run.push(p); }
           flush(); });
+      } else if (root.querySelector('.canvas[data-map="shop:DY"], .canvas[data-map="RY"], .canvas[data-map="yard:MB"], .canvas[data-map="yard:PB"], .canvas[data-map="DP"]')) {
+        // Daly City shop: main tracks first, then the connecting tracks; where tracks meet, one set of sleepers carries both (no criss-crossed sleepers)
+        const done = [];
+        laid.slice().sort((a, b) => (a[2] ? 1 : 0) - (b[2] ? 1 : 0)).forEach(([pts, hw, lite]) => { layTrack(pts, hw, lite, pts.own ? [] : done);   // pts.own: a track whose sleepers are never left to a neighbour (the Richmond 4042V link)
+
+          const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]); done.push([pts, lite ? hw * .82 : hw, [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]]); });
       } else laid.forEach(([pts, hw, lite]) => layTrack(pts, hw, lite));
-      [[shoulders, mats.shoulder], [beds, mats.ballast], [rails, mats.rail], [inks, mats.ink]].forEach(([Sx, mt]) => { const me = Sx.mesh(mt); if (me) { me.receiveShadow = true; scene.add(me); } });
+      const noTrack = false;
+      [[shoulders, mats.shoulder], [beds, mats.ballast], [rails, mats.rail], [inks, mats.ink]].forEach(([Sx, mt]) => { if (noTrack && Sx !== inks) return; const me = Sx.mesh(mt); if (me) { me.receiveShadow = true; if (dyInk && Sx === inks) me.renderOrder = ryShop ? 21 : 19; if (Sx === inks) me.position.y = .1; scene.add(me); } });
       const d3 = new THREE.Object3D();
       function instanced(geo, mat, list, setup, shadow) {
         if (!list.length) return;
@@ -1153,9 +1791,11 @@ export function createM3D(env) {
         list.forEach((it, i) => { setup(d3, it); d3.updateMatrix(); im.setMatrixAt(i, d3.matrix); });
         im.receiveShadow = true; im.castShadow = !!shadow; scene.add(im);
       }
-      instanced(unitBox, mats.tie, ties, (d, [x, z, a, hw]) => { d.position.set(x, .058, z); d.rotation.set(0, -a, 0); d.scale.set(.07, .025, hw * 2.05); });
+      if (!noTrack) instanced(unitBox, mats.tie, ties, (d, [x, z, a, hw]) => { d.position.set(x, .058, z); d.rotation.set(0, -a, 0); d.scale.set(.07, .025, hw * 2.05); });
       /* track ends close softly in the bed's own ramp (bedStrip), as in MARIS-Web: no buffer block */
       const poleGeo = new THREE.CylinderGeometry(.018, .018, .7, 6), lampGeo = new THREE.SphereGeometry(.06, 12, 10);
+      if (mbYard || pbYard || ydYard) signals.length = 0;                          // Millbrae: no signal posts (the green lamps) at the track ends
+      signals.length = 0;                                  // no signal posts (pins) on the 3D maps
       instanced(poleGeo, mats.pole, signals, (d, [x, z]) => { d.position.set(x, .35, z); d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); }, true);
       /* signal tips glow in the status colour of their track (worst car first: holds, high PM, usable, GO) */
       const lampMat = {};
@@ -1170,16 +1810,47 @@ export function createM3D(env) {
         if (!own(e)) return; const b = box(e); if (!inside(b)) return;
         const ow = e.offsetWidth || b.w, oh = e.offsetHeight || b.h;
         const text = (e.getAttribute("aria-label") || e.innerText || e.textContent || e.value || "").replace(/\s+/g, " ").trim(); if (!text) return;
-        const isTag = e.classList.contains("tag"), isBox = e.classList.contains("mbox");
+        const isTag = e.classList.contains("tag") || ((pbYard || ydYard || !isShop) && e.classList.contains("tlabel")), isBox = e.classList.contains("mbox"), ryShop0 = isShop && !!root.querySelector('.canvas[data-map="RY"]');   // Pittsburg: its track labels are yellow tags, as on Millbrae
         const fg = isTag ? "#2a1d06" : isBox ? "#dbeeff" : "#ffffff";
         const bg = isTag ? ["#ffcf73", "#f2b640"] : isBox ? ["#2c5d93", "#244e7d"] : ["#2b5c9e", "#1e3a5f"];
         const top = new THREE.MeshStandardMaterial({ map: labelTex(text, { fg, bg, ar: ow / oh, font: MONO, r: 14 }), roughness: .6, transparent: true });
         const sideM = new THREE.MeshStandardMaterial({ color: isTag ? 0xc98a1f : isBox ? 0x1f4570 : 0x17304f, roughness: .7 });
         const hgt = isTag ? .1 : .08, mesh = new THREE.Mesh(unitBox, [sideM, sideM, top, sideM, sideM, sideM]);
-        mesh.scale.set(ow / K * 1.05, hgt, Math.max(oh / K * 1.15, .3));
+        if ((isTag || isBox) && (ydYard || root.querySelector('.canvas[data-map="shop:DY"], .canvas[data-map="RY"], .canvas[data-map="yard:MB"], .canvas[data-map="yard:PB"], .canvas[data-map="DP"]'))) mesh.scale.set(b.w / K, hgt, Math.max(oh / K * 1.15, .3));   // Daly City shop: the 2D tag's width, as deep as the track's car boxes
+        else mesh.scale.set(ow / K * 1.05, hgt, Math.max(oh / K * 1.15, .3));
         mesh.position.set(wx(b.x + b.w / 2), hgt / 2 + .02, wz(b.y + b.h / 2));
+        if (mbYard && isBox && text === "END") { const nz = Math.max(19 / K * 1.15, .3), nx = 22 / K;   // Millbrae: the END box exactly Pittsburg's size (its 2D box 22 x 19) - a flat block as deep as its yellow tag, a little wider than deep, right after the tag
+          mesh.position.x -= (mesh.scale.x - nx) / 2; mesh.scale.x = nx; mesh.scale.z = nz; mesh.material[2].map.dispose(); mesh.material[2].map = labelTex(text, { fg, bg, ar: nx / nz, font: MONO, r: 14 }); }
+        if ((isTag || isBox || e.classList.contains("tlabel")) && !/rotate\(/.test(e.style.transform || "")) { const tx = mesh.position.x, tz = mesh.position.z; let bz = null;   // every map: a track tag sits centred between the rails of its own track
+          laid.forEach(([pts]) => { for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx2, bz2] = pts[i + 1]; if (Math.abs(bz2 - az) > .02 * Math.max(1, Math.abs(bx2 - ax))) continue;
+            const hx = mesh.scale.x / 2 + .6; if (tx < Math.min(ax, bx2) - hx || tx > Math.max(ax, bx2) + hx) continue; const z = (az + bz2) / 2; if (Math.abs(z - tz) < .45 && (bz === null || Math.abs(z - tz) < Math.abs(bz - tz))) bz = z; } });   // a tag at a track's end lines up with it too
+          if (bz !== null) mesh.position.z = bz; }
         marks.push([mesh.position.x, mesh.position.z]);
         const rot = /rotate\(([-\d.]+)deg\)/.exec(e.style.transform || ""); if (rot) mesh.rotation.y = -rot[1] * Math.PI / 180;
+        if (dyOnly && text === "RR-2" && isTag) { let bq = null;   // Daly City: the RR-2 tag lies on the diagonal track beside it, turned to follow it
+          laid.forEach(([pts]) => { for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz; if (L2 < 1e-6 || Math.abs(dz) < Math.abs(dx) * .15) continue;
+            const t = Math.max(0, Math.min(1, ((mesh.position.x - ax) * dx + (mesh.position.z - az) * dz) / L2)), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(mesh.position.x - px, mesh.position.z - pz);
+            if (d < 4 && (!bq || d < bq.d)) bq = { d, px, pz, ang: Math.atan2(dz * Math.sign(dx || 1), Math.abs(dx)) }; } });
+          if (bq) { mesh.position.x = bq.px; mesh.position.z = bq.pz; mesh.rotation.y = -bq.ang; } }
+        let cyOnTrack = false; if (rot && isShop && root.querySelector('.canvas[data-map="CY"]')) {   // Concord: a sloping tag sits on its sloping track, between the rails (centred on the sleepers actually drawn there)
+          const a0 = -mesh.rotation.y, same = a => Math.abs(Math.sin(a - a0)) < .3; let best = null; ties.forEach(([x, z, a]) => { const d = Math.hypot(mesh.position.x - x, mesh.position.z - z); if (same(a) && (!best || d < best.d)) best = { d, x, z, a }; });
+          if (best && best.d < 2) { const near = ties.filter(([x, z, a]) => Math.hypot(best.x - x, best.z - z) < .6 && Math.abs(Math.sin(a - best.a)) < .08), mx = near.reduce((v, t) => v + t[0], 0) / near.length, mz = near.reduce((v, t) => v + t[1], 0) / near.length;
+            let a = best.a; if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; const px = mx + Math.cos(a) * .35, pz = mz + Math.sin(a) * .35; let t2 = null;   // a little further down the lead, where it runs straight
+            ties.forEach(t => { const d = Math.hypot(px - t[0], pz - t[1]); if (Math.abs(Math.sin(t[2] - a)) < .2 && (!t2 || d < t2.d)) t2 = { d, t }; });
+            const [cx, cz, ca, chw] = t2 ? t2.t : [mx, mz, a, .3]; let ang = ca; if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+            mesh.position.x = cx; mesh.position.z = cz; mesh.rotation.y = -ang; mesh.scale.z = chw * 2 * .55; cyOnTrack = true; } }   // centred on the lead, exactly as wide as the gap between its rails (as RR-3)   // turned to the lead's straight part (the sleepers here still bend with the curve)   // (a little across, onto the lead's own rails rather than the curve joining it)
+        if (hyShop && text === "S-25") {                      // S-25 as TT and TT1: the same tag, the same place on its row
+          const tt = [...root.querySelectorAll(".tag")].find(x => own(x) && (x.textContent || "").trim() === "TT"), sc = cells.filter(c => tk(c) === "S-25" && c._b);
+          if (tt && sc.length) { const tb = box(tt), tw = tt.offsetWidth || tb.w, th2 = tt.offsetHeight || tb.h, cy = sc.reduce((s, c) => s + c._b.y + c._b.h / 2, 0) / sc.length;
+            mesh.material[2].map.dispose(); mesh.material[2].map = labelTex(text, { fg, bg, ar: tw / th2, font: MONO, r: 14 });
+            mesh.scale.set(tw / K, hgt, Math.max(th2 / K, .12)); mesh.position.set(wx(tb.x + tb.w / 2), hgt / 2 + .02, wz(cy)); marks[marks.length - 1] = [mesh.position.x, mesh.position.z]; }
+        } else if (exShop && !cyOnTrack) {                    // Hayward / Concord Shop: the tag as the 2D draws it - its own size, its own angle
+          let dep = oh; const cp = /polygon\(([^)]*)\)/.exec(e.style.clipPath || "");
+          if (cp) { const v = cp[1].split(",").map(s => s.trim().split(/\s+/).map(parseFloat)); let A = 0; v.forEach((p, i) => { const q = v[(i + 1) % v.length]; A += p[0] * q[1] - q[0] * p[1]; }); dep = Math.abs(A) / 2 / ow; }   // a slanted strip: its real thickness
+          const inner = e.firstElementChild, m = inner && /matrix\(([^)]*)\)/.exec(getComputedStyle(inner).transform || ""), own0 = /matrix\(([^)]*)\)/.exec(getComputedStyle(e).transform || "");
+          const ang = (mm => mm ? Math.atan2(+mm[1].split(",")[1], +mm[1].split(",")[0]) : 0)(own0 && Math.abs(+own0[1].split(",")[1]) > 1e-4 ? own0 : m);
+          mesh.scale.set(ow / K, hgt, Math.max(dep / K, .12)); mesh.rotation.y = -ang;
+        }
         mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
         if (opens(e)) {
           mesh.userData = { dom: e, kind: "sign", text, base: mesh.position.y, side: sideM, sideHot: new THREE.MeshStandardMaterial({ color: 0xf2a93b, emissive: 0xf2a93b, emissiveIntensity: .45 }) };
@@ -1197,29 +1868,127 @@ export function createM3D(env) {
         const g = dc.getContext("2d"); g.scale(R, R); g.textBaseline = "top";
         const occ = [...root.querySelectorAll(".cell, .k-inp.ro, .mv-slot")].filter(own).map(c => { const q = box(c), cy = (q.y + q.h / 2) * SZ; return { x0: q.x - 2, x1: q.x + q.w + 2, y0: cy - 26, y1: cy + 14 }; });
         const placed = [];
+        const trkOcc = [];                                      // Richmond: the track beds, so a caption is not left lying on one
+        if (ryShop || mbYard || pbYard || ydYard || dyOnly) laid.forEach(([pts, hw]) => { for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / .15));
+          for (let k = 0; k <= n; k++) { const X = (ax + (bx - ax) * k / n) * K + W / 2, Y = (az + (bz - az) * k / n) * K + H * SZ / 2, r = hw * .9 * K; trkOcc.push({ x0: X - r, x1: X + r, y0: Y - r, y1: Y + r }); } } });
+        // Richmond: each RRP-2A / 2B / 2C label sits just left of its own car (the cars stand on the diagonal), never under it
+        const dyBP = e => dyOnly && (e.dataset.cap || "") === "RR- 1 BP" ? 19 : 0;   // Daly City 3D: the RR- 1 BP caption sits right under its own car (4407V), clear of the RR-2BP car
+        const dyAbove = (cap, tw, th) => { const m = /^RR-2([AB])$/.exec(cap || ""); if (!dyOnly || !m) return null;   // Daly City 3D: RR-2A / RR-2B sit right above their own (level) car
+          const c = root.querySelector('.cell[data-track="RR-2"][data-idx="' + "AB".indexOf(m[1]) + '"]'), g = c && c._geo; const sx = m[1] === "A" ? -.32 * K : .3 * K;   // a little to the side, off the tracks crossing just above the box
+          if (!g) return null; const cx = g.x * K + W / 2, cy = g.z * K + H * SZ / 2, hl = g.len * K / 2, hv = g.wid * K / 2, gap = .06 * K;
+          const cars = [...root.querySelectorAll(".cell")].filter(n => n._geo && n._geo !== g).map(n => { const q = n._geo, qx = q.x * K + W / 2, qy = q.z * K + H * SZ / 2, r = (/^RR-1 ?BP$/.test(n.dataset.track || "") ? 1.1 : .5) * K; return { x0: qx - q.len * K / 2 - r, x1: qx + q.len * K / 2 + r, y0: qy - q.wid * K / 2 - r, y1: qy + q.wid * K / 2 + r }; });
+          const hit = (x, y) => { let a = 0; cars.forEach(o => { const w = Math.min(x + tw, o.x1) - Math.max(x, o.x0), h = Math.min(y + th, o.y1) - Math.max(y, o.y0); if (w > 0 && h > 0) a += 4 * w * h; }); trkOcc.forEach(o => { const w = Math.min(x + tw, o.x1) - Math.max(x, o.x0), h = Math.min(y + th, o.y1) - Math.max(y, o.y0); if (w > 0 && h > 0) a += w * h; }); return a; };
+          const cand = [[cx - tw / 2 + sx, cy - hv - th - gap], [cx - tw / 2, cy - hv - th - gap], [cx - tw / 2, cy + hv + gap], [cx + hl + gap, cy - th / 2], [cx - hl - gap - tw, cy - th / 2],
+            [cx + hl - tw, cy - hv - th - gap], [cx - hl, cy - hv - th - gap], [cx + hl - tw, cy + hv + gap], [cx - hl, cy + hv + gap]];   // above / below / beside the car: take the spot crossing the fewest tracks
+          if (m[1] === "B") cand.splice(3, 1);   // RR-2B: never to its right, where the RR-1 BP pit box lies
+          if (m[1] === "A") return { lx: cand[5][0], ly: cand[5][1] };   // RR-2A: placed as RR-2B is, just above its box at the right end
+          let best = cand[0], bh = Infinity; cand.forEach(([x, y]) => { const h = hit(x, y); if (h < bh - 1) { bh = h; best = [x, y]; } });
+          return { lx: best[0], ly: best[1] }; };
+        const rrpLeft = (cap, w) => { const m = /^RRP-2([ABC])$/.exec(cap || ""); if (!ryShop || !m) return null;
+          const c = root.querySelector('.cell[data-track="RRP-2"][data-idx="' + "ABC".indexOf(m[1]) + '"]'), g = c && c._geo; return g ? (g.x - g.len / 2 - .22) * K + W / 2 - w : null; };   // .22: clear of the car body as the camera sees it (its height leans over the ground)
+        const ryRow = [];
         texts.forEach(e => {
           const b = box(e); if (!inside(b)) return;
-          const cs = getComputedStyle(e), lines = capLines(e); if (!lines.length) return;
-          { const fs = parseFloat(cs.fontSize) || 10, lh0 = parseFloat(cs.lineHeight) || fs * 1.2, hgt = lines.length * lh0, ctr = cs.textAlign === "center";
+          { const sh = dyOnly && { "PIT": [0, -8] }[e.dataset.cap]; if (sh) { b.x += sh[0]; b.y += sh[1]; } }
+          if (ryShop && e.dataset.cap === "BP-0A") b.x -= 9;   // Richmond 3D: BP-0A clear of its box and the track through it
+          if (mbYard && /SOUTH|NORTH/.test(e.dataset.cap || "")) b.y += 22;   // Millbrae 3D: SOUTH / NORTH a little lower   // Daly City 3D: RR-2A / RR-2B in the open gaps beside their boxes, clear of the tracks
+          const cs = getComputedStyle(e), dirCap = (mbYard || !!root.querySelector('.canvas[data-map="yard:PB"]')) && /SOUTH|NORTH/.test(e.dataset.cap || "") ? (/SOUTH/.test(e.dataset.cap) ? "S" : "N") : "", lines = dirCap ? [dirCap === "S" ? "SOUTH" : "NORTH"] : capLines(e); if (!lines.length) return;
+          // Richmond: SHOP/YARD EXCHANGE #2 centred on the gap of its own arrow line, as the 3D lines are drawn (3D only)
+          const pocket = ryShop && e.dataset.cap === "RR-2 POCKET";   // Richmond 3D: RR-2 POCKET ends where 2D ends it (it is right-anchored there), so it lies over the track
+          let gapC = null; if (ryShop && /^SHOP\/YARD ?EXCHANGE #2$/.test(e.dataset.cap || "")) { const ls = [...root.querySelectorAll(".map-svg line")].filter(l => +l.getAttribute("y1") === 135.5 && +l.getAttribute("y2") === 135.5).map(box);
+            if (ls.length === 2) { ls.sort((p, q) => p.x - q.x); gapC = (ls[0].x + ls[0].w + ls[1].x) / 2; } }   // Richmond: RR-2 POCKET on two lines, to sit between the tracks
+          { const fs = parseFloat(cs.fontSize) || 10, lh0 = parseFloat(cs.lineHeight) || fs * 1.2, hgt = lines.length * lh0, ctr = cs.textAlign === "center" || cs.textAlignLast === "center";
             g.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; const tw = Math.max(...lines.map(q => g.measureText(q).width));
-            const lx0 = ctr ? b.x + b.w / 2 - tw / 2 : b.x, lx1 = lx0 + tw, ly = (b.y + b.h / 2) * SZ - b.h / 2;
+            const rl0 = rrpLeft(e.dataset.cap, tw), lx0 = rl0 !== null ? rl0 : gapC !== null ? gapC - tw / 2 : pocket ? b.x - tw : ctr ? b.x + b.w / 2 - tw / 2 : b.x - dyBP(e), lx1 = lx0 + tw, ly = (b.y + b.h / 2) * SZ - b.h / 2;
             const hit = y => occ.concat(placed).some(o => o.x0 < lx1 && o.x1 > lx0 && o.y0 < y + hgt && o.y1 > y);
-            let best = 0; if (hit(ly)) { for (let d = 2; d < 60; d += 2) { if (!hit(ly - d)) { best = -d; break; } if (!hit(ly + d)) { best = d; break; } } }
+            // Daly City shop: the row captions (01 - 06, SHOP/YARD EXCHANGE, TOWER) stay where the 2D map puts them; a cell name only moves up, clear of the car below it
+            // Richmond: a caption keeps its 2D place unless it lies on a track; then it moves just clear of it (pocket / exchange captions stay put)
+            const onTrk = y => (ryShop || mbYard || pbYard || ydYard || dyOnly) && trkOcc.some(o => o.x0 < lx1 && o.x1 > lx0 && o.y0 < y + hgt && o.y1 > y);
+            const dyShop = !!root.querySelector('.canvas[data-map="shop:DY"], .canvas[data-map="RY"]'), fixedCap = pbYard || ydYard ? !onTrk(ly) : mbYard ? (!onTrk(ly) || /^([BGC]|PIT)$/.test(e.dataset.cap || "")) : dyShop && (ryShop ? (!onTrk(ly) || /POCKET|EXCHANGE|^RRP-2/.test(e.dataset.cap || "")) : /^(01 - 06|SHOP\/YARDEXCHANGE|TOWER|RR-3|RR-2A|RR-2B)$/.test(e.dataset.cap || ""));
+            const hitT = y => hit(y) || onTrk(y);
+            let best = 0; if (!exShop && hitT(ly) && !fixedCap) { for (let d = 2; d < 40; d += 2) { if (!hitT(ly - d)) { best = -d; break; } if ((!dyShop || ryShop || mbYard || pbYard || ydYard || dyOnly) && !hitT(ly + d)) { best = d; break; } } }
+            if (ryShop && e.dataset.cap === "PIT") { const cb = root.querySelector('.cell[data-track="S3-BP"]'), q = cb && box(cb);   // Richmond: the S3-BP PIT word tucked right under its box, off the crossing tracks
+              if (q && Math.abs(b.x + b.w / 2 - (q.x + q.w / 2)) < q.w) best = (q.y + q.h / 2) * SZ + q.h * .62 - ly; }
             e._dy = best / SZ; placed.push({ x0: lx0, x1: lx1, y0: ly + best, y1: ly + best + hgt }); }
           // each caption is its own label at its 2D place on the ground, drawn after the cars so none of them hides it
-          const fs = parseFloat(cs.fontSize) || 10, lh = parseFloat(cs.lineHeight) || fs * 1.2, center = cs.textAlign === "center";
-          const font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; g.font = font;
-          const tw = Math.max(...lines.map(q => g.measureText(q).width)) + 4, th = lines.length * lh + 2, K2 = 4;
+          const fs = parseFloat(cs.fontSize) || 10, lh = (parseFloat(cs.lineHeight) || fs * 1.2) * (/^(C80|L-30)/.test(e.dataset.cap || "") ? SZ : 1), midLines = cs.textAlignLast === "center", center = cs.textAlign === "center" || midLines;   // a two-name box: each name centred in its own half (the ground is stretched by SZ front to back)
+          const font = dirCap ? "700 " + cs.fontSize + " Georgia, 'Times New Roman', serif" : cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; g.font = font;
+          const tw = Math.max(...lines.map(q => g.measureText(q).width)) + 4 + (dirCap ? 30 : 0), th = lines.length * lh + 2, K2 = 4;
           const lc = document.createElement("canvas"); lc.width = Math.ceil(tw * K2); lc.height = Math.ceil(th * K2);
-          const lg = lc.getContext("2d"); lg.scale(K2, K2); lg.font = font; lg.textBaseline = "top"; lg.textAlign = "left"; lg.fillStyle = hex(cs.color);
-          lines.forEach((q, i) => lg.fillText(q, 2, 1 + i * lh + Math.max(0, (lh - fs) / 2)));
+          const lg = lc.getContext("2d"); lg.scale(K2, K2); lg.font = font; lg.textBaseline = "top"; lg.textAlign = "left"; if (pocket) { lg.fillStyle = "rgba(255,255,255,.88)"; lg.beginPath(); lg.roundRect ? lg.roundRect(0, 0, tw, th, 3) : lg.rect(0, 0, tw, th); lg.fill(); } lg.fillStyle = hex(cs.color);   // RR-2 POCKET: a white plate, readable over the track
+          if (dirCap) {                                          // Millbrae: SOUTH / NORTH with the black arrowhead, as on the 2D map
+            const ah = Math.min(th - 2, 13), ay = (th - ah) / 2, aw = ah * 22 / 13, ax = dirCap === "S" ? 2 : tw - 2 - aw, fl = dirCap === "N";
+            const P = (x, y) => [fl ? ax + aw - x * aw / 22 : ax + x * aw / 22, ay + y * ah / 13];
+            lg.fillStyle = "#111"; lg.beginPath(); [[0, 7], [22, 0], [12, 6.5], [19, 13]].forEach(([x, y], i) => { const [px, py] = P(x, y); i ? lg.lineTo(px, py) : lg.moveTo(px, py); }); lg.closePath(); lg.fill();
+            lg.fillText(lines[0], dirCap === "S" ? aw + 10 : 2, 1 + Math.max(0, (lh - fs) / 2));
+          } else { if (midLines) lg.textAlign = "center"; lines.forEach((q, i) => lg.fillText(q, midLines ? tw / 2 : 2, 1 + i * lh + Math.max(0, (lh - fs) / 2))); }
           const lt = new THREE.CanvasTexture(lc); lt.anisotropy = 8; lt.encoding = THREE.sRGBEncoding;
-          const lx = center ? b.x + b.w / 2 - tw / 2 : b.x - 2, ly = (b.y + b.h / 2) * SZ - b.h / 2 + (e._dy || 0) * SZ - 1;
-          const pw = tw / K, pd = th / K, cx3 = wx(lx + tw / 2), cz3 = ((ly + th / 2) - H * SZ / 2) / K;
-          const lbl = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), new THREE.MeshBasicMaterial({ map: lt, transparent: true, depthWrite: false, toneMapped: false }));
-          lbl.material.depthTest = false;                       // drawn over everything, at its own place on the ground: never hidden by a car
-          lbl.rotation.x = -Math.PI / 2; lbl.position.set(cx3, .012, cz3); lbl.renderOrder = 20; scene.add(lbl);
+          let pxC = null; if (pocket) { const zc = ((b.y + b.h / 2) * SZ - H * SZ / 2) / K, x0 = wx(b.x - tw / 2); let bx = null;   // RR-2 POCKET: centred on the track it lies over
+            laid.forEach(([pts]) => { for (let i = 1; i < pts.length; i++) { const [ax, az] = pts[i - 1], [cx, cz] = pts[i]; if ((az - zc) * (cz - zc) > 0 || az === cz) continue; const x = ax + (cx - ax) * (zc - az) / (cz - az); if (Math.abs(x - x0) < 4 && (bx === null || Math.abs(x - x0) < Math.abs(bx - x0))) bx = x; } });
+            if (bx !== null) pxC = bx * K + W / 2; }
+          let rl = rrpLeft(e.dataset.cap, tw), lx = rl !== null ? rl : gapC !== null ? gapC - tw / 2 : pocket ? (pxC !== null ? pxC - tw / 2 : b.x - tw) : center ? b.x + b.w / 2 - tw / 2 : b.x - 2 - dyBP(e), ly = (b.y + b.h / 2) * SZ - (/^(C80|L-30)/.test(e.dataset.cap || "") ? th / 2 - 1 : b.h / 2) + (e._dy || 0) * SZ - 1;
+          { const ab = dyAbove(e.dataset.cap, tw, th); if (ab) { lx = ab.lx; ly = ab.ly; } }
+          if (ydYard && lines.length > 1) { let ay = null; root.querySelectorAll(".map-svg line[marker-end]").forEach(a => { const q = box(a), y1 = q.y + q.h / 2, x1 = q.x + q.w;   // Richmond / Daly City yards: a two-line caption centred on the level arrow leaving it, as 2D shows it
+            if (q.h < 6 && x1 > b.x - 15 && x1 < b.x + b.w + 15 && y1 > b.y - 5 && y1 < b.y + b.h + 20) ay = y1; }); if (ay !== null) { ly = ay * SZ - 1 - Math.max(0, (lh - fs) / 2) - fs / 2 - lh * (lines.length - 1) / 2; e._onInk = true; } }
+          const pw = tw / K, pd = th / K; let cx3 = wx(lx + tw / 2);
+          let cz3 = ((ly + th / 2) - H * SZ / 2) / K;
+          if (root.querySelector('.canvas.yardmap[data-map="BS"]') && /^[A-G]$/.test(lines.join(""))) { const cap = lines.join(""); let best = null;
+            laid.forEach(([P]) => { for (let m = 1; m < P.length; m++) { const a = P[m - 1], c = P[m]; if (Math.abs(c[1] - a[1]) > .02 || cx3 < Math.min(a[0], c[0]) || cx3 > Math.max(a[0], c[0])) continue; const d = Math.abs(a[1] - cz3); if (!best || d < best.d) best = { d, z: a[1] }; } });
+            if (best && best.d < .8) cz3 = best.z + (/^[ABFG]$/.test(cap) ? -1 : 1) * (TRACK_HW + .08 + pd / 2); }
+          if (cyShop) { const cap = lines.join(" ");                                   // Concord Shop 3D: position names centred on their car, close to it
+            if (/^(5[5-8]-\d|MT-\d|RM-\d|S[12]-N|[123][A-D])$/.test(cap)) { let best = null, mid = b.y + b.h / 2;
+              cells.forEach(c => { const q = c._b, g = c._geo; if (!q || !g) return; const dx = Math.abs(q.x + q.w / 2 - (b.x + b.w / 2)); if (dx > q.w * .75) return;
+                const under = /^(RM-\d|2[A-D]|1[AB])$/.test(cap), dy = under ? b.y - (q.y + q.h) : q.y - (b.y + b.h); if (dy < -8 || dy > 40) return; const s = dy + dx * .5; if (!best || s < best.s) best = { s, g, up: !under }; });
+              if (best) { const g = best.g; cx3 = g.x; cz3 = g.z + (best.up ? -1 : 1) * (g.wid / 2 + pd / 2 + .05); } }
+            else if (cap === "55-1") { let best = null;                               // above its car where no track runs (curves cross its middle)
+              for (let dz = 0; dz <= .3; dz += .05) for (let dx = -.7; dx <= .7; dx += .05) { const x = cx3 + dx, z = cz3 - dz;
+                const n = ties.filter(t => Math.abs(t[0] - x) < pw / 2 + .12 && Math.abs(t[1] - z) < pd / 2 + .1).length, s = n * 10 + Math.abs(dx) + dz * 2;
+                if (!best || s < best.s) best = { s, x, z }; }
+              if (best) { cx3 = best.x; cz3 = best.z; } }
+            else if (cap === "S-8") cz3 -= .42;                                         // above its track, not on it
+            else if (cap === "RRBP-3B") { cx3 -= pw * 1.3; cz3 += .32; } }   // down-left, onto the clear ground beside v4101                               // into the clear space on its left
+          if (hyShop) { const cap = lines.join(" ");
+            // the car whose 2D box is right under a caption, as the 3D view has it on its track
+            const carUnder = q => { let best = null; cells.forEach(c => { const cb = c._b, g = c._geo; if (!cb || !g) return; const dx = Math.abs(cb.x + cb.w / 2 - (q.x + q.w / 2)), dy = cb.y - (q.y + q.h);
+              if (dy < -6 || dy > 40 || dx > cb.w * .75) return; const s = dy + dx * .5; if (!best || s < best.s) best = { s, g }; }); return best && best.g; };
+            const capBox = t => { const x = texts.find(y => own(y) && capLines(y).join(" ") === t); return x ? box(x) : null; };
+            const zOf = q => (((q.y + q.h / 2) * SZ - q.h / 2 - 1 + th / 2) - H * SZ / 2) / K;   // where a caption's 2D place puts it
+            // a row of captions: each over the centre of its car, all on one line - the highest of the row's 2D places (clear of the PITS / LIFTS outlines)
+            const ROWS = [["1A", "1B", "1C"], ["2A", "2B", "2C"], ["3A", "3B", "3C"], ["3N-1", "3N-2", "3N-3"]], row = ROWS.find(r => r.includes(cap));
+            const lineOf = r => { let off = -1e9, zc = null; r.forEach(t => { const q = capBox(t), g = q && carUnder(q); if (!g) return; off = Math.max(off, g.z - zOf(q)); zc = g.z; }); return zc === null ? null : zc - off; };
+            if (row) { const g = carUnder(b), z = lineOf(row); if (g && z !== null) { cx3 = g.x; cz3 = z;
+                if (row[0] === "3A" || row[0] === "3N-1") cz3 = g.z - g.wid / 2 - pd / 2 - .06; } }   // these two rows: just over their cars
+            else if (/^(1S-[12]|2S-1|3S-1)$/.test(cap)) { const g = carUnder(b); if (g) cx3 = g.x; }
+            else if (cap === "ES1-N" || cap === "ES2-N") { const c = cells.find(x => x.dataset.track === cap && x._geo), g = c && c._geo;   // under its car, on clear ground (not on the track)
+              if (g) { cx3 = g.x - g.len * .4; cz3 = g.z + g.wid / 2 + pd / 2 + .06; } }   // a little left: it names the track, not the car
+            else if (cap === "1-S" || cap === "2-S") { let best = null;                     // between the rails of its track, as 3-S is
+              cells.forEach(c => { const cb = c._b, g = c._geo; if (!cb || !g) return; const mid = b.y + b.h / 2; if (mid < cb.y - 6 || mid > cb.y + cb.h + 6) return;
+                const dx = Math.abs(cb.x + cb.w / 2 - (b.x + b.w / 2)); if (!best || dx < best.dx) best = { dx, g }; });
+              if (best) cz3 = best.g.z; }
+            else if (/^SI-1[A-E]$/.test(cap)) { const g = carUnder(b); if (g) cx3 = g.x; if (cap === "SI-1A") { const q = capBox("SI-1B"); if (q) cz3 = zOf(q); } }
+            else if (cap === "PITS") { const b1 = capBox("1B"), b2 = capBox("1C"), g1 = b1 && carUnder(b1), g2 = b2 && carUnder(b2), z = lineOf(ROWS[0]);
+              if (b1 && Math.abs(b.y - b1.y) < 12 && g1 && g2 && z !== null) { cx3 = (g1.x + g2.x) / 2; cz3 = z; } }   // the PITS beside 1B (not the S & I one): between 1B and 1C, on their line
+            else if (cap === "WT-N" || cap === "WT-S") cz3 += .12; }                        // a little lower, clear of the track above
+          if (hyMain) { const cap = lines.join(" ");                                     // Hayward Yard: MAINLINE between the A2 and A1 tracks, each track's name on its own track
+            if (cap === "MAINLINE") cz3 = (hyMain.z2 + hyMain.z1) / 2; else if (cap === "A2") cz3 = hyMain.z2; else if (cap === "A1") cz3 = hyMain.z1; }
+          const lbl = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), new THREE.MeshBasicMaterial({ map: lt, transparent: true, depthWrite: false, depthTest: false, toneMapped: false }));   // a caption is never hidden (a car in front no longer makes it vanish)
+          // sits just above the rails (never hidden by a track), but a car in front hides it: it no longer shows through the cars when the view is tilted
+          lbl.rotation.x = -Math.PI / 2; lbl.position.set(cx3, e._onInk ? .125 : .115, cz3); lbl.renderOrder = 20; scene.add(lbl);   // (a caption its arrows meet lies at their height, so it stays centred on them from any angle)
+          if (dyOnly && e.dataset.cap === "RR-3") { lbl.rotation.z = -32 * Math.PI / 180; const bb = box(e); lbl.position.x = wx(bb.x + bb.w / 2); lbl.position.z = wz(bb.y + bb.h / 2); }   // Daly City: RR-3 laid along its diagonal track, as in 2D
+          if (cyShop && lines.join(" ") === "55-1") {                                   // Concord: 55-1 reads on its own plate, over the curves that cross there
+            lbl.position.y = .3; const pl = new THREE.Mesh(new THREE.PlaneGeometry(pw + .06, pd + .02), new THREE.MeshBasicMaterial({ color: 0xdfe3e8, toneMapped: false }));
+            pl.rotation.x = -Math.PI / 2; pl.position.set(cx3, .295, cz3); pl.renderOrder = 19; scene.add(pl); }
+
+          if (ryShop && e.dataset.cap === "RR-2 POCKET") ["RRP-2A", "RRP-2B", "RRP-2C"].forEach(c => {   // its arrows start just after the caption and run over the track to each label
+            const t = texts.find(x => x.dataset.cap === c); if (!t) return; const tb = box(t);
+            const rl2 = rrpLeft(c, tb.w + 4), t2 = [wx(rl2 !== null ? rl2 : tb.x) - .06, ((tb.y + tb.h / 2) * SZ - H * SZ / 2) / K], k = ["RRP-2A", "RRP-2B", "RRP-2C"].indexOf(c), o = [wx(lx + tw) + .05, cz3]; t2[0] = Math.max(t2[0] + .1, o[0] + .35); const dx = t2[0] - o[0], dz = t2[1] - o[1], dl = Math.hypot(dx, dz) || 1, al = dl;
+            topArrow(o, [o[0] + dx / dl * (al - .05), o[1] + dz / dl * (al - .05)]); });
+          if (ryShop && lines.length === 1 && !/^(LIFTS|PITS?|.*POCKET|.*EXCHANGE.*)$/.test(e.dataset.cap || "")) ryRow.push({ lbl, y: b.y + b.h / 2, x0: lx, x1: lx + tw, moved: Math.abs(e._dy || 0) });   // Richmond: kept to line its row up   // each arrow points at its own label, which sits beside its own car   // all three from one point just after the caption, each straight to its own label (as in 2D)
         });
+        if (ryShop) { const used = new Set(); ryRow.sort((p, q) => p.x0 - q.x0).forEach(a => { if (used.has(a)) return; const grp = [a]; used.add(a);   // Richmond 3D: captions side by side in a row (2A 2B 2C 2D ...) share one line, no zig-zag
+            ryRow.forEach(c => { const l = grp[grp.length - 1]; if (!used.has(c) && Math.abs(c.y - a.y) < 4 && c.x0 - l.x1 < 70 && c.x0 >= l.x0) { grp.push(c); used.add(c); } });
+            if (grp.length < 2) return; const z = Math.min(...grp.map(q => q.lbl.position.z));   // the row's furthest-back caption: none lands behind a car
+            grp.forEach(q => { q.lbl.position.z = z; }); }); }
       }
 
       /* every car on a map is the same size: cars on diagonal tracks take the map's usual car length (never more than their spacing allows) */
@@ -1261,7 +2030,6 @@ export function createM3D(env) {
         }
         [-1, 1].forEach(e => {
           const w = new THREE.Mesh(unitPlane, endGlass); w.rotation.y = e * Math.PI / 2; w.scale.set(wid * .56, Hc * .34, 1); w.position.set(e * (len / 2 + .003), y0 + Hc * .64, 0); grp.add(w);
-          const ru = new THREE.Mesh(unitBox, mats.roofUnit); ru.scale.set(len * .12, .03, wid * .46); ru.position.set(e * len * .3, y0 + Hc + .015, 0); grp.add(ru);
         });
         return bodyM;
       }
@@ -1375,7 +2143,8 @@ export function createM3D(env) {
       { extras.updateMatrixWorld(true); const eb = new THREE.Box3().setFromObject(extras); if (!eb.isEmpty()) { grow(eb.min.x, eb.min.z); grow(eb.max.x, eb.max.z); } }   // buildings stand on the yard pad too
       if (!isFinite(bnd.x0)) { bnd.x0 = -mapW / 2; bnd.x1 = mapW / 2; bnd.z0 = -mapD / 2; bnd.z1 = mapD / 2; }
       const corners = [];
-      [[bnd.x0 - .4, bnd.z0 - .4], [bnd.x1 + .4, bnd.z0 - .4], [bnd.x1 + .4, bnd.z1 + .4], [bnd.x0 - .4, bnd.z1 + .4]].forEach(([x, z]) => corners.push(V3(x, 0, z), V3(x, .45, z)));
+      const BE = 1.6 + .25 + .15;                                   // the board: the yard pad and its border (see environment)
+      [[bnd.x0 - BE, bnd.z0 - BE], [bnd.x1 + BE, bnd.z0 - BE], [bnd.x1 + BE, bnd.z1 + BE], [bnd.x0 - BE, bnd.z1 + BE]].forEach(([x, z]) => corners.push(V3(x, 0, z), V3(x, .45, z)));
       /* ---- the yard's surroundings: a gravel yard pad, rocks along the track beds, a fence with light masts. Nothing here is clickable
        * and nothing moves the tracks or cars: it is scenery placed around what the map draws. ---- */
       (function environment() {
@@ -1469,7 +2238,7 @@ export function createM3D(env) {
         }
         /* a little closer than the exact fit so the yard reads bigger: zoom in about the left edge, so the extra
          * size runs under the tracks panel on the right (the panel can be closed) and the left end stays in view */
-        const k = legend.hidden || st.sw < 700 ? .94 : .84;
+        const k = 1;                                                  // the whole board in view: nothing cut off
         place(t, r, th, ph); ray.setFromCamera(new THREE.Vector2(X0, (Y0 + Y1) / 2), camera);
         const anchor = V3(0, 0, 0);
         if (ray.ray.intersectPlane(groundPlane, anchor)) t.lerp(anchor, 1 - k);
@@ -1517,14 +2286,15 @@ export function createM3D(env) {
         return (fits.__hero = { t, r, th });
       }
       function view(k, intro) {
-        const fv = k === "hero" ? heroPose() : fitFor(k), V = VIEWS[k];
+        const fv = k === "hero" ? heroPose() : fitFor(k), V = VIEWS[k]; st.zr = fv.r;   // 100% = this view as it opens
+        [f.mv.card.querySelector(".z2-pct"), document.querySelector(".wv-zoom b")].forEach(o => { if (o) o.textContent = "100%"; });
         let th = fv.th != null ? fv.th : V.th; while (th - rig.g.th > Math.PI) th -= 2 * Math.PI; while (rig.g.th - th > Math.PI) th += 2 * Math.PI;
         rig.g = { t: fv.t.clone(), r: fv.r, th, ph: V.ph };
         if (intro && !RM) { const w0 = fitFor("whole"); rig.t.copy(w0.t); rig.r = w0.r * 1.3; rig.th = th - .35; rig.ph = .55; }
         else if (intro) { rig.t.copy(fv.t); rig.r = fv.r; rig.th = th; rig.ph = V.ph; }
         kick();
       }
-      const home = intro => view("whole", intro);
+      const home = intro => { view("whole", intro); [f.mv.card.querySelector(".z2-pct"), document.querySelector(".wv-zoom b")].forEach(o => { if (o) o.textContent = "100%"; }); };
       st.home = home;
       st.refit = () => {
         const w0 = fits.whole, g = rig.g;
@@ -1652,7 +2422,7 @@ export function createM3D(env) {
         VIEWS.whole.th = w / h < .85 ? Math.PI / 2 : 0;            // portrait stages: the yard's long side runs down the screen
         fits = {};
         const f0 = fitFor("whole");
-        scene.fog.near = f0.r * 1.1; scene.fog.far = f0.r * 3.2; rig.max = f0.r * 2.2;
+        scene.fog.near = f0.r * 1.1; scene.fog.far = f0.r * 3.2; rig.max = Math.max(f0.r, fitFor("top").r) * 1.08;
         home(first); first = false;
       };
 
@@ -1698,8 +2468,12 @@ export function createM3D(env) {
           rig.g.t.sub(hitP).multiplyScalar(fz).add(hitP);
           rig.g.t.x = Math.max(-mapW / 2 - 2, Math.min(mapW / 2 + 2, rig.g.t.x)); rig.g.t.z = Math.max(-mapD / 2 - 2, Math.min(mapD / 2 + 2, rig.g.t.z));
         }
-        rig.g.r = nr; kick();
+        rig.g.r = nr; kick(); pct3();
       }
+      function pct3() { const t = Math.round((st.zr || fitFor("whole").r) / rig.g.r * 100) + "%"; [f.mv.card.querySelector(".z2-pct"), document.querySelector(".wv-zoom b")].forEach(o => { if (o) o.textContent = t; }); }
+      st.zoomGet = () => (st.zr || fitFor("whole").r) / rig.g.r;
+      st.zoomSet = nz => { const r = canvas.getBoundingClientRect(); zoomAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, (st.zr || fitFor("whole").r) / nz / rig.g.r); };
+      st.zoomBy = k => { const r = canvas.getBoundingClientRect(); zoomAt({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, k); };
       st.wheel = e => { const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1); zoomAt(e, Math.exp(Math.max(-60, Math.min(60, dy)) * (e.ctrlKey ? .012 : .0016))); };
       let drag = null, pinch = null; const ptrs = new Map();
       const pinchOf = () => { const [a, b] = [...ptrs.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }; };
@@ -2077,8 +2851,9 @@ export function createM3D(env) {
     }
     const fills = () => Object.keys(SHOP_FILL).flatMap(y => SHOP_FILL[y].map(r => { const el = document.createElement("div");
       el.className = "cell c-" + r[5]; Object.assign(el.dataset, { yard: y, track: r[0], idx: r[1], st: r[3], pm: r[4] }); el.textContent = r[2]; return el; }));
-    return { want: () => false, save: on => store.set("map3d", on ? "3d" : "2d"), build, dressPlan, state: el => carState(el, ""), fills,
+    return { want: () => store.get("map3d") !== "2d", save: on => store.set("map3d", on ? "3d" : "2d"), build, dressPlan, state: el => carState(el, ""), fills,
       kit: { STATUS, livery, liveryModern, carGeo, engineTex } };   // the car models and status colours, for the sign-on background
   })();
   return M3D;
 }
+

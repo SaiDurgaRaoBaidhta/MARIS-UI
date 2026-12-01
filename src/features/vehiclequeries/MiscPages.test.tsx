@@ -1,92 +1,73 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { AppProvider } from "@/shared/lib/app-state";
 import { fakeMiddleware } from "@/test/fetch";
-import { CarStatusChangePage, ConsistOrientationPage, DncSheetPage, ScramPage } from "./MiscPages";
+import { field, onScreen, renderScreen, rowsOf } from "@/test/screens";
+import { CSRF, off, press, PRINTERS } from "./testkit";
 
-const csrf = { "GET /api/v1/auth/csrf": () => ({ status: 204 }) };
+const V = "/api/v1/vehicle-queries";
 
 describe("Consist orientation (old VHCO01I)", () => {
-  it("prints with the start dates and the chosen printer", async () => {
-    const mw = fakeMiddleware({ ...csrf,
-      "GET /api/v1/vehicle-queries/consist-orientation/options": () => ({ body: { title: "VHCO01I", fromDate: "2026-08-16", toDate: "2026-11-14", all: "ALL",
-        printers: [{ description: "DUBLIN TMZ", vtam: "DUBLNHP1" }] } }),
-      "POST /api/v1/vehicle-queries/consist-orientation/print": () => ({ body: { message: "The report is submited" } }) });
-    render(<AppProvider><ConsistOrientationPage /></AppProvider>);
-    await userEvent.type(await screen.findByLabelText("Consist No. From"), "ALL");
-    await screen.findByRole("option", { name: "DUBLIN TMZ (DUBLNHP1)" });
-    await userEvent.selectOptions(screen.getByLabelText("Printer"), "DUBLNHP1");
-    await userEvent.click(screen.getByRole("button", { name: "Print" }));
-    await waitFor(() => expect(mw.calls("/api/v1/vehicle-queries/consist-orientation/print")).toHaveLength(1));
-    expect(mw.calls("/api/v1/vehicle-queries/consist-orientation/print")[0].body).toEqual({ from: "ALL", to: "", fromDate: "2026-08-16", toDate: "2026-11-14", printer: "DUBLNHP1" });
-  });
-
-  it("shows the old message", async () => {
-    fakeMiddleware({ ...csrf,
-      "GET /api/v1/vehicle-queries/consist-orientation/options": () => ({ body: { title: "", fromDate: "", toDate: "", all: "ALL", printers: [{ description: "D", vtam: "P1" }] } }),
-      "POST /api/v1/vehicle-queries/consist-orientation/print": () => ({ status: 400, body: { detail: "THE FROM CONSIST IS INVALID" } }) });
-    render(<AppProvider><ConsistOrientationPage /></AppProvider>);
-    await screen.findByRole("option", { name: "D (P1)" });
-    await userEvent.selectOptions(screen.getByLabelText("Printer"), "P1");
-    await userEvent.click(screen.getByRole("button", { name: "Print" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("THE FROM CONSIST IS INVALID");
+  it("opens with the revenue dates and prints (VHCO011) on the chosen printer", async () => {
+    const mw = fakeMiddleware({ ...CSRF, [`GET ${V}/consist-orientation/options`]: () => ({ body: { title: "", fromDate: "2026-11-16", toDate: "2026-11-17", all: "ALL", printers: PRINTERS } }),
+      [`POST ${V}/consist-orientation/print`]: () => ({ body: { message: "OK" } }) });
+    renderScreen("VHCO01I"); await onScreen("VHCO01I");
+    await waitFor(() => expect(field("Text2")).toHaveValue("11-16-2026"));
+    await userEvent.type(field("txtFromdate"), "201");
+    expect(off("pbtHardcopy")).toBe(true);
+    await userEvent.click(await screen.findByText("DUBLIN TMZ"));
+    await press("pbtHardcopy");
+    await waitFor(() => expect(mw.calls(`${V}/consist-orientation/print`)[0]?.body).toEqual({ from: "201", to: "", fromDate: "2026-11-16", toDate: "2026-11-17", printer: "DUBLNHP1" }));
   });
 });
 
-describe("D and C sheet reprint (old VHDC01I)", () => {
-  it("reprints a car's sheet", async () => {
-    const mw = fakeMiddleware({ ...csrf,
-      "GET /api/v1/vehicle-queries/dnc-sheet/options": () => ({ body: { title: "", yes: "Y", no: "N", printers: [{ location: "HAYWARD SHOP", vtam: "HAYWHP2" }] } }),
-      "POST /api/v1/vehicle-queries/dnc-sheet/print": () => ({ body: { message: "You are printing the D and C sheet now" } }) });
-    render(<AppProvider><DncSheetPage /></AppProvider>);
-    await userEvent.type(await screen.findByLabelText("Print Form for Car"), "1101");
-    await screen.findByRole("option", { name: "HAYWARD SHOP (HAYWHP2)" });
-    await userEvent.selectOptions(screen.getByLabelText("Printer"), "HAYWHP2");
-    await userEvent.click(screen.getByRole("button", { name: "OK" }));
-    await waitFor(() => expect(mw.calls("/api/v1/vehicle-queries/dnc-sheet/print")).toHaveLength(1));
-    expect(mw.calls("/api/v1/vehicle-queries/dnc-sheet/print")[0].body).toEqual({ blankForm: "N", car: "1101", incident: "", printer: "HAYWHP2" });
+describe("D & C sheet (old VHDC01I)", () => {
+  it("OK prints the car's sheet on the chosen printer and clears", async () => {
+    const mw = fakeMiddleware({ ...CSRF, [`GET ${V}/dnc-sheet/options`]: () => ({ body: { title: "", yes: "Y", no: "N", printers: [{ location: "DUBLIN TMZ", vtam: "DUBLNHP1" }] } }),
+      [`POST ${V}/dnc-sheet/print`]: () => ({ body: { message: "PRINTING" } }) });
+    renderScreen("VHDC01I"); await onScreen("VHDC01I");
+    await waitFor(() => expect(field("Text1")).toHaveValue("N"));
+    await userEvent.type(field("Text2"), "1101");
+    await userEvent.type(field("Text3"), "29990010");
+    await userEvent.click(await screen.findByText("DUBLIN TMZ"));
+    await press("Push_Button1");
+    await waitFor(() => expect(mw.calls(`${V}/dnc-sheet/print`)[0]?.body).toEqual({ blankForm: "N", car: "1101", incident: "29990010", printer: "DUBLNHP1" }));
+    expect(await screen.findByText("PRINTING")).toBeInTheDocument();
   });
 });
 
 describe("SCRAM (old VHSCM1I)", () => {
-  it("lists a home yard and pages to the next", async () => {
-    const cells = (n: number) => [n, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    const totals = [{ scheduled: 4, actual: 3, difference: 1 }, { scheduled: 0, actual: 0, difference: 0 }, { scheduled: 0, actual: 0, difference: 0 }, { scheduled: 0, actual: 0, difference: 0 }];
-    const mw = fakeMiddleware({ ...csrf,
-      "GET /api/v1/vehicle-queries/scram/options": () => ({ body: { title: "", day: "MO", time: "AM", days: ["MO", "TU"], times: ["AM", "PM", "DA"], homeYards: ["CY", "DY"],
-        homeYardHeading: "Home Yrd", groups: ["CONCORD", "DALY CITY", "HAYWARD", "RICHMOND"], columns: ["Sched", "Actual", "Diff"] } }),
-      "GET /api/v1/vehicle-queries/scram": () => ({ body: { day: "MO", time: "AM", yards: [
-        { homeYard: "CY", rows: [{ homeYard: "CY AM", cells: cells(11) }, { homeYard: "", cells: cells(0).map(() => 0) }], totals, message: null },
-        { homeYard: "DY", rows: [{ homeYard: "DY AM", cells: cells(22) }], totals, message: null }] } }) });
-    render(<AppProvider><ScramPage /></AppProvider>);
-    await waitFor(() => expect(screen.getByLabelText(/Schedule DAY/)).toHaveValue("MO"));
-    await userEvent.click(screen.getByRole("button", { name: "List Details" }));
-    expect(await screen.findByText("CY AM")).toBeInTheDocument();
-    expect(Object.fromEntries(mw.calls("/api/v1/vehicle-queries/scram")[0].query)).toEqual({ day: "MO", time: "AM" });
-    await userEvent.click(screen.getByRole("button", { name: "Nxt" }));
-    expect(await screen.findByText("DY AM")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nxt" })).toBeDisabled();
+  it("List Details shows a home yard at a time with its totals", async () => {
+    const yard = (h: string) => ({ homeYard: h, rows: [{ homeYard: h, cells: [1, 2, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }], totals: [{ scheduled: 1, actual: 2, difference: -1 }], message: null });
+    const mw = fakeMiddleware({ ...CSRF, [`GET ${V}/scram/options`]: () => ({ body: { title: "", day: "MO", time: "AM", days: [], times: [], homeYards: [], homeYardHeading: "", groups: [], columns: [] } }),
+      [`GET ${V}/scram`]: () => ({ body: { day: "MO", time: "AM", yards: [yard("CY"), yard("HY")] } }) });
+    renderScreen("VHSCM1I"); await onScreen("VHSCM1I");
+    await waitFor(() => expect(field("txtDay")).toHaveValue("MO"));
+    await press("pbtList");
+    await waitFor(() => expect(rowsOf("cntScram")[0]?.[0]).toBe("CY"));
+    expect(Object.fromEntries(mw.calls(`${V}/scram`)[0].query)).toEqual({ day: "MO", time: "AM" });
+    expect(field("txtDiff1")).toHaveValue("-1");
+    expect(off("pbtPrv")).toBe(true);
+    await press("pbtNxt");
+    expect(rowsOf("cntScram")[0][0]).toBe("HY");
   });
 });
 
-describe("Car status change (old VHCHG1I)", () => {
-  it("reads the car, asks, and changes its status", async () => {
-    const mw = fakeMiddleware({ ...csrf,
-      "GET /api/v1/vehicle-queries/car-status-change/options": () => ({ body: { title: "", statuses: ["GO", "NO GO", "PM"], message: "Enter the Car Number",
-        question: "DO YOU WISH TO MAKE THIS CHANGE" } }),
-      "GET /api/v1/vehicle-queries/car-status-change/cars/1101": () => ({ body: { car: "1101", status: "NO GO", previousStatus: "GO", message: "Enter the New Vehicle Status" } }),
-      "POST /api/v1/vehicle-queries/car-status-change/cars/1101": () => ({ body: { message: "The Vehicle Status Change Has Been Made" } }) });
-    render(<AppProvider><CarStatusChangePage /></AppProvider>);
-    expect(await screen.findByText("Enter the Car Number")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Car Number"), "1101");
+describe("Change car status (old VHCHG1I)", () => {
+  it("reads the car when its field is left (VHVM1A2) and updates after the old question (VHVM1A1)", async () => {
+    const mw = fakeMiddleware({ ...CSRF, [`GET ${V}/car-status-change/options`]: () => ({ body: { title: "", statuses: ["GO", "NO GO"], message: "", question: "DO YOU WISH TO MAKE THIS CHANGE" } }),
+      [`GET ${V}/car-status-change/cars/1101`]: () => ({ body: { car: "1101", status: "GO", previousStatus: "NO GO", message: "" } }),
+      [`POST ${V}/car-status-change/cars/1101`]: () => ({ body: { message: "UPDATED" } }) });
+    renderScreen("VHCHG1I"); await onScreen("VHCHG1I");
+    await waitFor(() => expect(field<HTMLSelectElement>("Drop-down_List1").options.length).toBeGreaterThan(1));
+    expect(field<HTMLSelectElement>("Drop-down_List1")).toBeDisabled();
+    await userEvent.type(field("Text1"), "1101");
     await userEvent.tab();
-    expect(await screen.findByText("Enter the New Vehicle Status")).toBeInTheDocument();
-    expect(screen.getAllByText("NO GO")).toHaveLength(2);                    // shown as the current status and offered in the list
-    await userEvent.selectOptions(screen.getByLabelText("Change To Status"), "PM");
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
-    expect(await screen.findByText("The Vehicle Status Change Has Been Made")).toBeInTheDocument();
-    expect(mw.calls("/api/v1/vehicle-queries/car-status-change/cars/1101").find(c => c.method === "POST")?.body).toEqual({ status: "PM" });
+    await waitFor(() => expect(field("Text2")).toHaveValue("GO"));
+    expect(field("Text3")).toHaveValue("NO GO");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "2");
+    await press("Push_Button1");
+    await userEvent.click(await screen.findByRole("button", { name: /yes|ok/i }));
+    await waitFor(() => expect(mw.calls(`${V}/car-status-change/cars/1101`).filter(c => c.method === "POST")[0]?.body).toEqual({ status: "NO GO" }));
   });
 });

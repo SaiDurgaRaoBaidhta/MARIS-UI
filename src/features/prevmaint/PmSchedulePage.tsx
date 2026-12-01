@@ -1,59 +1,50 @@
-/* Schedule or reschedule a car's PM (old screen VHPMS01I). */
+/* PM scheduling / rescheduling (old VHPMS01I) on the clean API (/api/v1/preventive-maintenance/schedule), drawn as the old
+ * screen (BoundScreen) with its widgets bound by their EGL names (tools/egl-connections.mjs VHPMS01I). */
 import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+import { BoundScreen } from "@/features/screens/BoundScreen";
+import { useApp } from "@/shared/lib/app-state";
 import { fetchPmDescription, fetchScheduleOptions, savePmSchedule, type ScheduleOptions } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** VHPMS01I – PM Scheduling / Rescheduling */
 export function PmSchedulePage() {
+  const app = useApp();
   const [opts, setOpts] = useState<ScheduleOptions | null>(null);
   const [option, setOption] = useState(1);
   const [car, setCar] = useState("");
   const [pmType, setPmType] = useState("");
   const [description, setDescription] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => { fetchScheduleOptions().then(setOpts).catch(e => app.toast(text(e), "err")); }, [app]);
 
-  useEffect(() => { fetchScheduleOptions().then(setOpts).catch(e => setError(e instanceof Error ? e.message : String(e))); }, []);
-
-  const describe = async () => {          // leaving the PM type looks up its description, like the old screen
-    if (!car || !pmType) return;
-    try { const d = await fetchPmDescription(car, pmType); setPmType(d.pmType); setDescription(d.description); } catch { setDescription(""); }
+  /** VHPMS01IS-PM (txtPMType losing focus: VHPMSA2, VHPMSA1): the PM type's description */
+  const describe = async () => {
+    if (!car.trim() || !pmType.trim()) return;
+    try { const d = await fetchPmDescription(car.trim(), pmType.trim()); setPmType(d.pmType); setDescription(d.description); } catch { setDescription(""); }
   };
+  /** VHPMS01IS-SAVE (VHPMSA3, VHXREVA, VHPMS): its checks' messages are the old prompts */
   const save = async () => {
-    setBusy(true); setError(""); setMessage("");
-    try { setMessage((await savePmSchedule(car, pmType, option)).message); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    setBusy(true);
+    try { const r = await savePmSchedule(car.trim(), pmType.trim(), option); await app.info(r.message, "Information Message"); }
+    catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
-  const clear = () => { setCar(""); setPmType(""); setDescription(""); setOption(1); setMessage(""); setError(""); };
-
-  if (!opts) return <><PageHead title="Schedule PM" code="VHPMS01I" />
-    {error ? <p role="alert" className="m-2 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p> : <p role="status" className="p-8 text-slate-500">Loading…</p>}</>;
-  const caption = opts.options.find(o => o.option === option)?.button || "Save";
+  /** VHPMS01IS-INIT (opening and Clear) */
+  const clear = () => { setCar(""); setPmType(""); setDescription(""); setOption(1); };
+  // VHPMS01IS-OPT: the Save button's caption is the option's (Schedule / Reschedule)
+  const caption = opts?.options.find(o => o.option === option)?.button || (option === 1 ? "Schedule" : "Reschedule");
   return (
-    <>
-      <PageHead title="Schedule PM" code="VHPMS01I" />
-      <section aria-label="PM schedule" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-4">
-          <fieldset className="flex flex-col gap-1 text-[13px]">
-            <legend className="font-semibold text-slate-600 dark:text-[#c9d6e4]">Option</legend>
-            {opts.options.map(o => <label key={o.option}><input type="radio" name="pm-option" checked={option === o.option} onChange={() => setOption(o.option)} /> {o.label}</label>)}
-          </fieldset>
-          <label className={label}>Car No
-            <input className={`${field} w-24`} maxLength={4} value={car} onChange={e => setCar(e.target.value)} />
-          </label>
-          <label className={label}>PM Type
-            <input className={`${field} w-20`} maxLength={2} value={pmType} onChange={e => setPmType(e.target.value.toUpperCase())} onBlur={describe} />
-          </label>
-          <p aria-label="PM description" className="min-w-48 pb-2 text-[13px] text-slate-700 dark:text-ink-dark">{description}</p>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={save}>{caption}</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={clear}>Clear</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-        {message && <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{message}</p>}
-      </section>
-    </>
+    <BoundScreen code="VHPMS01I" busy={busy} widgets={{
+      gpbPMOption: { selected: [option] }, txtCarNo: { value: car }, txtPMType: { value: pmType },
+      Text1: { value: description, visible: false }, pbtSave: { value: caption },
+    }}
+      onChange={(w, v) => { if (w === "txtCarNo") setCar(String(v)); if (w === "txtPMType") setPmType(String(v).toUpperCase()); }}
+      onCommit={w => { if (w === "txtPMType") void describe(); }}
+      onSelect={(w, i) => { if (w === "gpbPMOption") setOption(i); }}
+      onPress={w => {
+        if (w === "pbtSave") return void save();
+        if (w === "pbtClear") return clear();
+        if (w === "pbtReturn") return app.back();
+      }} />
   );
 }

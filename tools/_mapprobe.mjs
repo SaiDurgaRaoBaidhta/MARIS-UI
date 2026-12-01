@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
+const b = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader-webgl'] });
+const r = await b.newPage({ viewport: { width: 1440, height: 900 } }); r.on('dialog', d => d.dismiss());
+await r.goto(REF); await r.waitForSelector('.lg-go'); await r.selectOption('.lg-user', 'MAXADMIN'); await r.evaluate(() => document.querySelector('.lg-go').click());
+await r.waitForFunction(() => document.querySelectorAll('.sd-sec').length > 0); await r.waitForTimeout(1500);
+await r.evaluate(() => Screens.yardMap(Menus.root(), 'HY')); await r.waitForTimeout(3000);
+await r.evaluate(() => { const b = document.querySelector('.mvx-view [data-mv-mode="3d"]'); if (b) b.click(); }); await r.waitForTimeout(5000);
+console.log('links:', await r.evaluate(() => [...document.querySelectorAll('.mv-lk, [data-mv-link]')].filter(e => e.offsetWidth).map(e => e.className + ' parent=' + e.parentElement.className + ' @' + Math.round(e.getBoundingClientRect().x) + ',' + Math.round(e.getBoundingClientRect().y)).join('\n')));
+await r.evaluate(() => { const rt = Menus.root(); [...WM.list].reverse().forEach(x => { if (x !== rt) WM.close(x); }); Screens.shopMap(rt, 'DY'); }); await r.waitForTimeout(3500);
+console.log('DY shop svg:', await r.evaluate(() => { const c = [...document.querySelectorAll('.canvas[data-map="shop:DY"] .map-svg')].at(-1); if (!c) return 'none';
+  const cnt = {}; c.querySelectorAll('line, path, polyline').forEach(e => { const k = (e.getAttribute('class') || '-') + '|' + (e.getAttribute('stroke') || '-'); cnt[k] = (cnt[k] || 0) + 1; }); return JSON.stringify(cnt); }));
+await b.close();

@@ -8,7 +8,7 @@ import { mapScreen } from "./screens";
 const keyOf = (p: Page) => (p.kind === "screen" ? p.key : p.kind);
 function buttons(yard: string, shop: boolean, mode: "inquiry" | "update", extra: object = {}) {
   const opened: Page[] = [];
-  const ctx = { yard, shop, mode, open: (p: Page) => opened.push(p), refresh: vi.fn(), exit: vi.fn(), maint: vi.fn(), ...extra };
+  const ctx = { yard, shop, mode, open: (p: Page) => opened.push(p), refresh: vi.fn(), print: vi.fn(), exit: vi.fn(), maint: vi.fn(), ...extra };
   const list = mapButtons(ctx);
   const press = (label: string) => { list.find(b => b.label === label)!.run(); return keyOf(opened[opened.length - 1]); };
   return { list, press, ctx };
@@ -26,22 +26,22 @@ describe("the old map screens", () => {
 });
 
 describe("buttons, in the old screens' order and wiring", () => {
-  it("yard inquiry (VHYT07I): Refresh Map, Pseudo Status Train, Print (VHYT24I), Return", () => {
+  it("yard inquiry (VHYT07I): Refresh Map, Pseudo Status Train, Print (the map to the printer), Return", () => {
     const { list, press, ctx } = buttons("HY", false, "inquiry");
     expect(list.map(b => b.label)).toEqual(["Refresh Map", "Pseudo Status Train", "Print", "Return"]);
     expect(press("Pseudo Status Train")).toBe("egl:VHYT09I?yrdTrkgYrd=HY");
-    expect(press("Print")).toBe("egl:VHYT24I?yrdTrkgYrd=HY");
+    list.find(b => b.label === "Print")!.run(); expect(ctx.print).toHaveBeenCalledTimes(1);
     list.find(b => b.label === "Return")!.run(); expect(ctx.exit).toHaveBeenCalled();
     list.find(b => b.label === "Refresh Map")!.run(); expect(ctx.refresh).toHaveBeenCalled();
   });
 
   it("yard update (VHYT71I): Shop Map opens the shop's inquiry map, the others pass the yard code", () => {
-    const { list, press } = buttons("CY", false, "update");
+    const { list, press, ctx } = buttons("CY", false, "update");
     expect(list.map(b => b.label)).toEqual(["Shop Map", "Pseudo Stat Trn", "Tower Menu", "Reports", "Print", "Maint", "ReFresh", "Exit"]);
     expect(press("Shop Map")).toBe("egl:VHYT60I");
     expect(press("Tower Menu")).toBe("egl:VHMTOI");
     expect(press("Reports")).toBe("egl:VHYTM3I?yrdTrkgYrd=CY");
-    expect(press("Print")).toBe("egl:VHYT24I?yrdTrkgYrd=CY");
+    list.find(b => b.label === "Print")!.run(); expect(ctx.print).toHaveBeenCalled();
   });
 
   it("a yard without a shop has no Shop Map; Dublin passes DPX", () => {
@@ -54,10 +54,12 @@ describe("buttons, in the old screens' order and wiring", () => {
     expect(buttons("DP", false, "update", { maintDenied: true }).list.find(b => b.label === "Maint")!.disabled).toBe(true);
   });
 
-  it("shop inquiry (VHYT04I): Print asks VHYT27I for the shop status report", () => {
-    const { list, press } = buttons("HY", true, "inquiry");
+  it("shop inquiry (VHYT04I): Print sends the map to the printer and opens no other screen", () => {
+    const { list, ctx } = buttons("HY", true, "inquiry");
+    const opened = vi.spyOn(ctx, "open");
     expect(list.map(b => b.label)).toEqual(["ReFresh", "Print", "Return"]);
-    expect(press("Print")).toBe("egl:VHYT27I?whichReport=SHOPSTAT&yrdTrkgYrd=HY");
+    list.find(b => b.label === "Print")!.run();
+    expect(ctx.print).toHaveBeenCalledTimes(1); expect(opened).not.toHaveBeenCalled();
   });
 
   it("shop update (VHYT10I): the car picked feeds SV / HV, Change Reason and the CI buttons; Yard Map is the inquiry map", () => {
@@ -67,6 +69,7 @@ describe("buttons, in the old screens' order and wiring", () => {
     expect(none.list.find(b => b.label === "SV / HV")!.disabled).toBe(true);
     expect(none.press("Yard Map")).toBe("egl:VHYT07I");
     expect(none.press("Shop Menu")).toBe("egl:VHMVSI");
+    none.list.find(b => b.label === "Print")!.run(); expect(none.ctx.print).toHaveBeenCalledTimes(1);
     const picked = buttons("HY", true, "update", { pick: { track: "1A", position: 1, car: "3142" } });
     expect(picked.list.find(b => b.label === "SV / HV")!.disabled).toBe(false);
     expect(picked.press("SV / HV")).toBe("egl:VHSV06I?carNo=3142");

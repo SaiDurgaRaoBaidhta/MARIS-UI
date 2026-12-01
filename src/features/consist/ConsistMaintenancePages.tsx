@@ -1,184 +1,298 @@
-/* Consist maintenance pages on the clean API. The rules are the old screens' own (the middleware runs them); a page
- * collects what the user typed, sends it, shows the screen's message and cars, and asks the old screen's question
- * when there is one (then sends the same request again with the answer). */
-import { useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* Consist maintenance on the clean API (/api/v1/consist), drawn as the old screens: VHMT01I make train, VHCM01I combine
+ * trains, VHCT01I clear train, VHCC01I change consist, VHSC01I split consist, VHTS01I train swap, VHCY01I change a car's
+ * location. Each page is the old screen's layout (BoundScreen) with its widgets bound by their EGL names, as the old
+ * VHxx01IConnections bound them (tools/egl-connections.mjs VHMT01I …). The rules are the old screens' own: the middleware
+ * runs their statement groups on the steps the page sends (the fields typed, the button pressed) and hands back what the
+ * screen then shows, by the same widget names (ConsistMaintenanceService's specs). A question box the old screen asked
+ * comes back as `question`: the page asks it (app.confirm) and sends the same call again with the answer. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
-import { carLocation, consistPost, moveCar, type CarLocation, type ConsistResult } from "./maintenanceApi";
+import { carLocation, clearTrainStart, consistPost, moveCar, type CarLocation, type ConsistResult } from "./maintenanceApi";
 
-const input = "h-9 w-28 rounded-lg border border-slate-300 bg-white px-2 uppercase text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const primary = `${button} bg-bart-600 text-white`;
-const secondary = `${button} border border-slate-300 bg-white text-slate-700`;
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const th = "whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left";
-const td = "whitespace-nowrap px-2 py-1";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const nums = (prefix: string, n = 10) => Array.from({ length: n }, (_, i) => prefix + (i + 1));
+const TEN = Array.from({ length: 10 }, () => "");
 
-interface Spec {
-  code: string; title: string;
-  fields: { key: string; caption: string }[];
-  cars?: { key: string; caption: string };          // ten car boxes sent as a list
-  list?: { path: string; caption: string };          // the lookup step (no writing)
-  action: { path: string; caption: string };          // the step that writes
-  extra?: Record<string, unknown>;
+type App = ReturnType<typeof useApp>;
+
+/** the old screen's message boxes (Information Message) and its message line (a toast) */
+function report(app: App, r: ConsistResult | { message: string; notices: string[] }) {
+  void r.notices.reduce((p, n) => p.then(() => app.info(n, "Information Message")), Promise.resolve());
+  if (r.message) app.toast(r.message);
 }
 
-const CARS10 = Array.from({ length: 10 }, () => "");
+/** a call to a consist screen: its questions asked and answered, its messages shown; null when it was refused */
+async function ask(app: App, path: string, body: Record<string, unknown>): Promise<ConsistResult | null> {
+  let answers: Record<string, boolean> = {};
+  try {
+    for (let i = 0; i < 10; i++) {
+      const r = await consistPost(path, { ...body, answers });
+      if (!r.question) { report(app, r); return r; }
+      answers = { ...answers, [r.question.name]: await app.confirm(r.question.text) };
+    }
+    return null;
+  } catch (e) { app.toast(text(e), "err"); return null; }
+}
 
-const SPECS: Record<string, Spec> = {
-  makeTrain: { code: "VHMT01I", title: "Make Train", fields: [{ key: "consist", caption: "Consist No" }, { key: "date", caption: "Date in Service" },
-    { key: "time", caption: "Time in Service" }], cars: { key: "cars", caption: "Cars" }, list: { path: "make-train/check", caption: "Check" },
-    action: { path: "make-train", caption: "Create" } },
-  combine: { code: "VHCM01I", title: "Combine Trains", fields: [{ key: "combineTrain", caption: "Combine Train" }, { key: "train", caption: "Train" },
-    { key: "beforeAfter", caption: "Before / After" }, { key: "newTrain", caption: "New Train" }, { key: "time", caption: "In Service Time" },
-    { key: "location", caption: "Combine Location" }], list: { path: "combine/list", caption: "List" }, action: { path: "combine", caption: "Combine" } },
-  clear: { code: "VHCT01I", title: "Clear Train", fields: [{ key: "consist", caption: "Consist No" }, { key: "time", caption: "Time out of Service" },
-    { key: "yard", caption: "Yard Code" }, { key: "madeInError", caption: "Made In Error" }], action: { path: "clear-train", caption: "Clear Train" } },
-  change: { code: "VHCC01I", title: "Change Consist", fields: [{ key: "consist", caption: "Consist No" }], cars: { key: "newCars", caption: "Change Cars To" },
-    list: { path: "change/list", caption: "List" }, action: { path: "change", caption: "Update" } },
-  split: { code: "VHSC01I", title: "Split Consist", fields: [{ key: "consist", caption: "Consist No" }, { key: "atCar", caption: "Split at Car (3-9)" },
-    { key: "leftConsist", caption: "Left Consist" }, { key: "rightConsist", caption: "Right Consist" }, { key: "splitTime", caption: "Split Time" },
-    { key: "splitLocation", caption: "Split Location" }], list: { path: "split/list", caption: "List" }, action: { path: "split", caption: "Update" } },
+/** a column of the screen's car boxes (by car position 1..10) */
+const column = (r: ConsistResult | null, col: string) => {
+  const out = [...TEN];
+  for (const row of r?.cars ?? []) { const p = Number(row.position) - 1; if (p >= 0 && p < 10) out[p] = row[col] ?? ""; }
+  return out;
 };
 
+interface Spec {
+  code: string;
+  /** API field -> the widget showing it (ConsistMaintenanceService's spec) */
+  fields: Record<string, string>;
+  /** the fields the user types (sent with every call) */
+  inputs: string[];
+  /** the car table's columns: column -> its ten widgets */
+  columns: Record<string, string[]>;
+  /** the column of car boxes the user types, and the body key it is sent as */
+  carInput?: { column: string; body: string };
+  /** the lookup the old screen ran when a field lost focus (the fields it needs) */
+  list?: { on: string[]; path: string; needs: string };
+  /** the button that writes */
+  action: { button: string; path: string };
+  clear: string;
+  ret: string;
+  defaults?: Record<string, string>;
+  /** buttons / fields the old screen kept disabled until the consist was listed */
+  offUntilListed?: string[];
+  /** the screen's opening call (its proposed values) */
+  start?: () => Promise<ConsistResult>;
+}
+
+const SPECS: Record<"makeTrain" | "combine" | "clear" | "change", Spec> = {
+  // VHMT01I: Create runs VH01A02, VHMT011..016; the consist losing focus runs VHMT01IS-YT-CON
+  makeTrain: { code: "VHMT01I", fields: { consist: "ConNotxt1", date: "DateSrvtxt1", time: "TimeSrvTXT1" }, inputs: ["consist", "date", "time"],
+    columns: { car: nums("CarsNumTXT"), location: nums("VehStatusTXT"), orientation: nums("OrintationTXT"), softwareVersion: nums("SoftVerTXT"), error: nums("LocTXT") },
+    carInput: { column: "car", body: "cars" }, list: { on: ["ConNotxt1"], path: "make-train/check", needs: "consist" },
+    action: { button: "Create_btn1", path: "make-train" }, clear: "Clear_btn2", ret: "Return_btn3" },
+  // VHCM01I: Combine runs VH01A02, VHCM011..018; Combine Train / Before-After losing focus list the trains (VHC01IS-COM-TRAIN, VHCM01IS-LIST)
+  combine: { code: "VHCM01I", fields: { combineTrain: "Text11", train: "Text31", beforeAfter: "Text2", newTrain: "Text411", time: "Text511", location: "Text3" },
+    inputs: ["combineTrain", "train", "beforeAfter", "newTrain", "time", "location"],
+    columns: { car: ["Text4", "Text5", "Text6", "Text7", "Text8", "Text9", "Text10", "Text111", "Text12", "Text13"],
+      consist: ["Text41", "Text51", "Text61", "Text71", "Text81", "Text91", "Text101", "Text112", "Text121", "Text131"],
+      status: ["Text42", "Text52", "Text62", "Text72", "Text82", "Text92", "Text102", "Text113", "Text122", "Text132"] },
+    list: { on: ["Text11", "Text2"], path: "combine/list", needs: "combineTrain" }, action: { button: "Push_Button4", path: "combine" },
+    clear: "Push_Button2", ret: "Push_Button3", offUntilListed: ["Push_Button4"] },   // Combine: disabled when the window opens and on Clear
+  // VHCT01I: Clear Train runs VH01A02, VHCT011..015, VHCT01A with its questions; opening proposes the time (VHCT01IS-INIT)
+  clear: { code: "VHCT01I", fields: { consist: "Text1", time: "Text2", yard: "Text13", madeInError: "Text14" }, inputs: ["consist", "time", "yard", "madeInError"],
+    columns: {}, action: { button: "Push_Button3", path: "clear-train" }, clear: "Push_Button2", ret: "Push_Button1", defaults: { madeInError: "N" },
+    start: clearTrainStart },
+  // VHCC01I: the consist losing focus lists its cars (VHCC01IS-TEXT, VHCC011); Update runs VH01A02, VHCC013..017, VHMT014
+  change: { code: "VHCC01I", fields: { consist: "Text1", dash: "Text2", time: "Text3", date: "Text4" }, inputs: ["consist"],
+    columns: { car: ["Text5", "Text6", "Text7", "Text8", "Text9", "Text10", "Text11", "Text12", "Text13", "Text14"],
+      newCar: ["Text15", "Text16", "Text17", "Text18", "Text19", "Text20", "Text21", "Text22", "Text23", "Text24"],
+      location: ["Text262", "Text26", "Text27", "Text28", "Text29", "Text30", "Text31", "Text32", "Text33", "Text34"],
+      orientation: ["Text51", "Text52", "Text53", "Text54", "Text55", "Text56", "Text57", "Text58", "Text59", "Text510"],
+      error: ["Text251", "Text261", "Text271", "Text281", "Text291", "Text301", "Text311", "Text321", "Text331", "Text341"] },
+    carInput: { column: "newCar", body: "newCars" }, list: { on: ["Text1"], path: "change/list", needs: "consist" },
+    action: { button: "Push_Button1", path: "change" }, clear: "Push_Button2", ret: "Push_Button3",
+    offUntilListed: ["Text15", "Text16", "Text17", "Text18", "Text19", "Text20", "Text21", "Text22", "Text23", "Text24", "Push_Button1"] },
+};
+
+/** make train, combine trains, clear train, change consist: fields typed, a lookup on losing focus, the writing button */
 export function ConsistMaintenancePage({ kind }: { kind: keyof typeof SPECS }) {
   const spec = SPECS[kind];
   const app = useApp();
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [cars, setCars] = useState<string[]>(CARS10);
+  const blank = useMemo(() => ({ ...Object.fromEntries(Object.keys(spec.fields).map(k => [k, ""])), ...spec.defaults }), [spec]);
+  const [values, setValues] = useState<Record<string, string>>(blank);
+  const [cars, setCars] = useState<string[]>(TEN);
   const [result, setResult] = useState<ConsistResult | null>(null);
-  const [error, setError] = useState("");
+  const [listed, setListed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [line, setLine] = useState("");          // VHCT01I's message line (Text15)
+  const opening = () => spec.start?.().then(r => setValues(v => ({ ...v, ...Object.fromEntries(Object.entries(r.fields).filter(([, x]) => x)) })))
+    .catch(e => app.toast(text(e), "err"));
+  useEffect(() => { void opening(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const body = (answers: Record<string, boolean>) => {
-    const b: Record<string, unknown> = { ...values, answers };
-    if (spec.fields.some(f => f.key === "atCar")) b.atCar = Number(values.atCar || 0);
-    if (spec.cars) b[spec.cars.key] = cars.map(c => c.trim());
-    return b;
+  const send = async (path: string, write: boolean) => {
+    const body: Record<string, unknown> = Object.fromEntries(spec.inputs.map(k => [k, (values[k] ?? "").trim()]));
+    if (spec.carInput) body[spec.carInput.body] = cars.map(c => c.trim());
+    setBusy(true);
+    const r = await ask(app, path, body);
+    setBusy(false);
+    if (!r) return;
+    // the screen as the old one shows it after the steps: a write takes it whole, a lookup keeps what the user typed
+    setValues(v => write ? { ...v, ...r.fields } : { ...v, ...Object.fromEntries(Object.entries(r.fields).filter(([k, x]) => x && (!v[k] || !spec.inputs.includes(k)))) });
+    if (spec.carInput) { const back = column(r, spec.carInput.column); setCars(c => write ? back : c.map((x, i) => x || back[i])); }
+    setResult(r);
+    setListed(r.cars.length > 0);
   };
-  const send = async (path: string, answers: Record<string, boolean> = {}) => {
-    setBusy(true); setError("");
-    try {
-      const r = await consistPost(path, body(answers));
-      if (r.question) {
-        const yes = await app.confirm(r.question.text);
-        await send(path, { ...answers, [r.question.name]: yes });
-        return;
-      }
-      setResult(r);
-    } catch (e) { setError(message(e)); }
-    finally { setBusy(false); }
-  };
-  const columns = result?.cars.length ? Object.keys(result.cars[0]).filter(c => c !== "position") : [];
+  const clear = () => { setLine(""); setValues(blank); setCars(TEN); setResult(null); setListed(false); void opening(); };
 
+  const widgets: Record<string, BoundWidget> = {};
+  for (const [k, w] of Object.entries(spec.fields)) widgets[w] = { value: values[k] ?? "" };
+  for (const [col, ws] of Object.entries(spec.columns)) {
+    const vals = spec.carInput?.column === col ? cars : column(result, col);
+    ws.forEach((w, i) => { widgets[w] = { value: vals[i] }; });
+  }
+  for (const w of spec.offUntilListed ?? []) widgets[w] = { ...widgets[w], enabled: listed };
+  if (kind === "clear") widgets.Text15 = { value: line };
+  const byWidget = Object.fromEntries(Object.entries(spec.fields).map(([k, w]) => [w, k]));
+  const carBox = spec.carInput ? spec.columns[spec.carInput.column] : [];
   return (
-    <div>
-      <PageHead title={spec.title} code={spec.code} />
-      <section aria-label="Criteria" className={panel}>
-        <div className="flex flex-wrap items-end gap-3">
-          {spec.fields.map(f => (
-            <label key={f.key} className={label}>{f.caption}
-              <input className={input} value={values[f.key] ?? ""} onChange={e => setValues({ ...values, [f.key]: e.target.value })} />
-            </label>))}
-        </div>
-        {spec.cars && (
-          <fieldset className="mt-3 flex flex-wrap gap-2" aria-label={spec.cars.caption}>
-            <legend className="text-[13px] font-semibold text-slate-600">{spec.cars.caption}</legend>
-            {cars.map((c, i) => <input key={i} aria-label={`${spec.cars!.caption} ${i + 1}`} className={`${input} w-20`} value={c}
-              onChange={e => setCars(cars.map((x, j) => (j === i ? e.target.value : x)))} />)}
-          </fieldset>)}
-        <div className="mt-3 flex gap-2">
-          {spec.list && <button type="button" className={secondary} disabled={busy} onClick={() => void send(spec.list!.path)}>{spec.list.caption}</button>}
-          <button type="button" className={primary} disabled={busy} onClick={() => void send(spec.action.path)}>{spec.action.caption}</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p>}
-      </section>
-      {result && (
-        <section aria-label="Result" className={panel}>
-          {result.message && <p role="status" className="mb-2 font-semibold">{result.message}</p>}
-          {result.notices.map((n, i) => <p key={i} className="mb-1 text-slate-700">{n}</p>)}
-          {result.cars.length > 0 && (
-            <table aria-label="Cars" className="text-[13px]">
-              <thead><tr><th className={th}>#</th>{columns.map(c => <th key={c} className={th}>{c}</th>)}</tr></thead>
-              <tbody>{result.cars.map(r => <tr key={r.position}><td className={td}>{r.position}</td>{columns.map(c => <td key={c} className={td}>{r[c]}</td>)}</tr>)}</tbody>
-            </table>)}
-        </section>)}
-    </div>
+    <BoundScreen code={spec.code} widgets={widgets} busy={busy}
+      onChange={(w, v) => {
+        if (byWidget[w] && spec.inputs.includes(byWidget[w])) setValues(x => ({ ...x, [byWidget[w]]: String(v).toUpperCase() }));
+        const i = carBox.indexOf(w); if (i >= 0) setCars(c => c.map((x, j) => j === i ? String(v).toUpperCase() : x));
+      }}
+      onCommit={w => { if (spec.list?.on.includes(w) && (values[spec.list.needs] ?? "").trim()) void send(spec.list.path, false); }}
+      onPress={w => {
+        if (w === spec.action.button) {
+          // VHCT01I, as MARIS: an empty Yard Code answers "-YARD INVALID" in the message line, without the open-trouble question
+          if (kind === "clear" && !(values.yard ?? "").trim()) { setLine("-YARD INVALID"); return; }
+          setLine(""); return void send(spec.action.path, true);
+        }
+        if (w === spec.clear) return clear();
+        if (w === spec.ret) return app.back();
+      }} />
   );
 }
 
-/* train swap (old VHTS01I): from / to pairs make the swap list, Update swaps them */
+/* ---- VHSC01I: split consist ----------------------------------------------------------------------------------------- */
+const LEFT = nums("txtLeftCon"), RIGHT = nums("txtRightCon", 8);
+const SPLIT_FIELDS: Record<string, string> = { consist: "txtConNo", dash: "txtDashNo", time: "txtTimeInService", leftConsist: "txtLeftCon",
+  rightConsist: "txtRightCon", splitTime: "txtSplitTime", splitLocation: "txtSplitLocation" };
+const SPLIT_INPUTS = ["consist", "leftConsist", "rightConsist", "splitTime", "splitLocation"];
+
+/** VHSC01I: the consist losing focus lists its cars (VHSC01IS-ORG-CON); a split square moves the cars from there on to the right
+ * consist (VHSC01IS-MV-RIGHT); Update runs VH01A02, VHSCX / VHSCY, VHXCONB, VHTS1A9 */
+export function SplitConsistPage() {
+  const app = useApp();
+  const blank = Object.fromEntries(Object.keys(SPLIT_FIELDS).map(k => [k, ""]));
+  const [v, setV] = useState<Record<string, string>>(blank);
+  const [cars, setCars] = useState<string[]>(TEN);
+  const [at, setAt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const body = () => ({ ...Object.fromEntries(SPLIT_INPUTS.map(k => [k, (v[k] ?? "").trim()])), atCar: at });
+  const list = async () => {
+    setBusy(true);
+    const r = await ask(app, "split/list", body());
+    setBusy(false);
+    if (!r) return;
+    setV(x => ({ ...x, dash: r.fields.dash ?? "", time: r.fields.time ?? "" }));
+    setCars(column(r, "left")); setAt(0);
+  };
+  const update = async () => {
+    setBusy(true);
+    const r = await ask(app, "split", body());
+    setBusy(false);
+    if (r && r.cars.length === 0 && !r.fields.consist) { setV(blank); setCars(TEN); setAt(0); }
+  };
+  const fieldOf = Object.fromEntries(Object.entries(SPLIT_FIELDS).map(([k, w]) => [w, k]));
+  const left = at ? cars.map((c, i) => i < at - 1 ? c : "") : cars;
+  const right = at ? cars.slice(at - 1, at - 1 + 8) : [];
+  const widgets: Record<string, BoundWidget> = {
+    ...Object.fromEntries(Object.entries(SPLIT_FIELDS).map(([k, w]) => [w, { value: v[k] ?? "" }])),
+    ...Object.fromEntries(LEFT.map((w, i) => [w, { value: left[i] ?? "" }])),
+    ...Object.fromEntries(RIGHT.map((w, i) => [w, { value: right[i] ?? "" }])),
+    // the split criteria open once the consist is listed (the captured layout has them off); Update once a split car is chosen
+    ...Object.fromEntries(["txtLeftCon", "txtRightCon", "txtSplitTime", "txtSplitLocation"].map(w => [w, { value: v[fieldOf[w]] ?? "", enabled: cars.some(Boolean) }])),
+    pbtUpdate: { enabled: at > 0 },
+  };
+  return (
+    <BoundScreen code="VHSC01I" widgets={widgets} busy={busy}
+      onChange={(w, val) => { const k = fieldOf[w]; if (k && SPLIT_INPUTS.includes(k)) setV(x => ({ ...x, [k]: String(val).toUpperCase() })); }}
+      onCommit={w => { if (w === "txtConNo" && v.consist.trim()) void list(); }}
+      onPress={w => {
+        const m = /^pbtSplitButton(\d)$/.exec(w);
+        if (m) {
+          if (!cars.some(Boolean)) return app.toast("List the consist first.", "err");
+          if (!v.leftConsist.trim() || !v.rightConsist.trim()) return app.toast("Enter the left and right consist numbers first.", "err");
+          return setAt(Number(m[1]));
+        }
+        if (w === "pbtUpdate") return void update();
+        if (w === "pbtClear") { setV(blank); setCars(TEN); setAt(0); return; }
+        if (w === "pbtReturn") return app.back();
+      }} />
+  );
+}
+
+/* ---- VHTS01I: train swap --------------------------------------------------------------------------------------------- */
+const SWAP_COLS = ["CON-FROM", "CON-TO", ...nums("CAR-NO")];
+
+/** VHTS01I: Swap Consists adds the from / to pair to the swap list (VHTS01IS-ADD: VHXCONA/B, VHTS2A1..3, VHTS1A9); Update swaps
+ * them (VH01A02, VHTSX). Each call sends every pair added so far, as the old window kept its list. */
 export function TrainSwapPage() {
   const app = useApp();
-  const [pairs, setPairs] = useState<[string, string][]>([["", ""]]);
-  const [result, setResult] = useState<ConsistResult | null>(null);
-  const [error, setError] = useState("");
-  const send = async (update: boolean, answers: Record<string, boolean> = {}) => {
-    setError("");
-    try {
-      const r = await consistPost("swap", { pairs: pairs.filter(p => p[0] || p[1]), update, answers });
-      if (r.question) { await send(update, { ...answers, [r.question.name]: await app.confirm(r.question.text) }); return; }
-      setResult(r);
-    } catch (e) { setError(message(e)); }
+  const [from, setFrom] = useState(""), [to, setTo] = useState("");
+  const [pairs, setPairs] = useState<[string, string][]>([]);
+  const [swaps, setSwaps] = useState<Record<string, string>[]>([]);
+  const [busy, setBusy] = useState(false);
+  const run = async (p: [string, string][], update: boolean) => {
+    setBusy(true);
+    const r = await ask(app, "swap", { pairs: p, update });
+    setBusy(false);
+    return r;
+  };
+  const add = async () => {
+    const p: [string, string][] = [...pairs, [from.trim(), to.trim()]];
+    const r = await run(p, false);
+    if (!r) return;
+    setSwaps(r.swaps);
+    if (r.swaps.length > pairs.length) { setPairs(p); setFrom(""); setTo(""); }      // the pair made it onto the list
+  };
+  const update = async () => {
+    const r = await run(pairs, true);
+    if (r) { setPairs([]); setSwaps(r.swaps); }
+  };
+  const widgets: Record<string, BoundWidget> = {
+    txtFrom: { value: from }, txtTo: { value: to },
+    Container_Details1: { rows: swaps.map(s => SWAP_COLS.map(c => s[c] ?? "")), selected: [0] },
+    pbtSwap: { enabled: !busy },      // captured off; the old window had no rule disabling it
+    pbtUpdate: { enabled: pairs.length > 0 },
   };
   return (
-    <div>
-      <PageHead title="Train Swap" code="VHTS01I" />
-      <section aria-label="Swaps" className={panel}>
-        {pairs.map((p, i) => (
-          <div key={i} className="mb-2 flex gap-3">
-            <label className={label}>From Consist<input className={input} value={p[0]} onChange={e => setPairs(pairs.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} /></label>
-            <label className={label}>To Consist<input className={input} value={p[1]} onChange={e => setPairs(pairs.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} /></label>
-          </div>))}
-        <div className="flex gap-2">
-          <button type="button" className={secondary} onClick={() => setPairs([...pairs, ["", ""]])}>Add pair</button>
-          <button type="button" className={secondary} onClick={() => void send(false)}>Swap Consists</button>
-          <button type="button" className={primary} onClick={() => void send(true)}>Update</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p>}
-      </section>
-      {result && (
-        <section aria-label="Result" className={panel}>
-          {result.message && <p role="status" className="mb-2 font-semibold">{result.message}</p>}
-          {result.swaps.length > 0 && (
-            <table aria-label="List of Swapped Consists" className="text-[13px]"><tbody>
-              {result.swaps.map((s, i) => <tr key={i}>{Object.values(s).filter(Boolean).map((v, j) => <td key={j} className={td}>{v}</td>)}</tr>)}
-            </tbody></table>)}
-        </section>)}
-    </div>
+    <BoundScreen code="VHTS01I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "txtFrom") setFrom(String(v)); if (w === "txtTo") setTo(String(v)); }}
+      onPress={w => {
+        if (w === "pbtSwap") return void add();
+        if (w === "pbtUpdate") return void update();
+        if (w === "pbtClear") { setFrom(""); setTo(""); setPairs([]); setSwaps([]); return; }
+        if (w === "pbtReturn") return app.back();
+      }} />
   );
 }
 
-/* move a car that is not in a consist (old VHCY01I) */
+/* ---- VHCY01I: change a car's location ---------------------------------------------------------------------------------- */
+
+/** VHCY01I: the car losing focus finds where it is (VHCY01IS-GET-CAR); New Location opens when it may move; Update moves it
+ * (VHCY01IS-SW-UPDATE: VHCY1A2, VHCY1A3) */
 export function CarLocationPage() {
-  const [car, setCar] = useState("");
-  const [location, setLocation] = useState("");
+  const app = useApp();
+  const [car, setCar] = useState(""), [loc, setLoc] = useState("");
   const [found, setFound] = useState<CarLocation | null>(null);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const look = async () => {
-    setError("");
-    try { const r = await carLocation(car.trim()); setFound(r); setText(r.message); } catch (e) { setError(message(e)); }
+    setBusy(true);
+    try { const r = await carLocation(car.trim()); setFound(r); if (r.message) app.toast(r.message, r.movable ? undefined : "err"); }
+    catch (e) { setFound(null); app.toast(text(e), "err"); }
+    finally { setBusy(false); }
   };
   const move = async () => {
-    setError("");
-    try { const r = await moveCar(car.trim(), location.trim()); setText(r.message); if (r.moved) setFound(null); } catch (e) { setError(message(e)); }
+    setBusy(true);
+    try { const r = await moveCar(car.trim(), loc.trim()); report(app, r); if (r.moved) { setFound(null); setCar(""); setLoc(""); } }
+    catch (e) { app.toast(text(e), "err"); }
+    finally { setBusy(false); }
+  };
+  const movable = !!found?.movable;
+  const widgets: Record<string, BoundWidget> = {
+    CarText: { value: car }, CurLoc: { value: found?.currentLocation ?? "" }, TrackNo: { value: found?.track ?? "" }, PositionNo: { value: found?.position ?? "" },
+    NewLoc: { value: loc, enabled: movable }, Update_btn: { enabled: movable && !!loc.trim() },
   };
   return (
-    <div>
-      <PageHead title="Change Car Location" code="VHCY01I" />
-      <section aria-label="Car" className={panel}>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className={label}>Car<input className={input} value={car} onChange={e => setCar(e.target.value)} onBlur={() => car.trim() && void look()} /></label>
-          {found && <p className="pb-2">Current Location: <b>{found.currentLocation}</b> {found.track && `Track ${found.track} Posn ${found.position}`}</p>}
-          <label className={label}>New Location<input className={input} value={location} onChange={e => setLocation(e.target.value)} /></label>
-          <button type="button" className={primary} disabled={!found} onClick={() => void move()}>Update</button>
-        </div>
-        {text && <p role="status" className="mt-3 font-semibold">{text}</p>}
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p>}
-      </section>
-    </div>
+    <BoundScreen code="VHCY01I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "CarText") { setCar(String(v).toUpperCase()); setFound(null); } if (w === "NewLoc") setLoc(String(v).toUpperCase()); }}
+      onCommit={w => { if (w === "CarText" && car.trim()) void look(); }}
+      onPress={w => {
+        if (w === "Update_btn") return void move();
+        if (w === "Clear_btn") { setCar(""); setLoc(""); setFound(null); return; }
+        if (w === "Return_btn") return app.back();
+      }} />
   );
 }

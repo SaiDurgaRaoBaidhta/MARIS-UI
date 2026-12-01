@@ -1,127 +1,201 @@
-/* Vehicle desk work sheet (old VHIE03I, with VHIE04I's event detail) and the symptom history (old VHIE07I). */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
-import { addEvent, correctiveAction, deleteEvent, fileIncident, symptomHistory, updateEvent, worksheetEvents, worksheetOptions,
-  type EventInput, type EventLog, type SymptomHistory, type WorksheetEvent, type WorksheetOptions } from "./api";
-
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const plain = `${button} border border-slate-300 dark:border-line-dark`;
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const errText = (e: unknown) => e instanceof Error ? e.message : String(e);
-const Alert = ({ text }: { text: string }) => text ? <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{text}</p> : null;
-const Note = ({ text }: { text?: string | null }) => text ? <p role="status" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{text}</p> : null;
+/* Vehicle desk work sheet (old VHIE03I), an event's detail window (VHIE04I) and the symptom history (VHIE07I, the work
+ * sheet's Search), drawn as the old screens (BoundScreen) with their widgets bound by their EGL names, as the old
+ * VHIE0xIConnections bound them. The work sheet keeps its list and form while a window it opened is in front. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
+import {
+  addEvent, correctiveAction, deleteEvent, fileIncident, symptomHistory, updateEvent, worksheetConsistCars, worksheetConsistOfCar, worksheetEvents,
+  worksheetOptions, type EventInput, type EventLog, type SymptomHistory, type WorksheetEvent, type WorksheetOptions,
+} from "./api";
+import { iso, mdy, text } from "./IncidentEventsPages";
 
 const EMPTY: EventInput = { car: "", consist: "", location: "", direction: "", speed: "", time: "", symptom: "", narrative: "", technician: "", trackingCode: "", actionCode: "", incident: "" };
-const FIELDS: [keyof EventInput, string][] = [["car", "Car No"], ["consist", "Train"], ["time", "Time"], ["location", "Loc"], ["direction", "Dir"], ["speed", "Speed"],
-  ["symptom", "Symp Cd"], ["technician", "Tech Cd"], ["actionCode", "Action Cd"], ["trackingCode", "Tracking Cd"], ["incident", "Incident #"]];
+const CAR_FIELDS = ["Text14", "Text15", "Text16", "Text17", "Text18", "Text19", "Text20", "Text21", "Text22", "Text23"];
+/** VHIE03I's form: widget -> what it edits (VHIE04A_DATA as VHIE03IConnections binds it) */
+const FORM: Record<string, keyof EventInput> = { Text2: "car", Text7: "consist", Text5: "location", Text6: "direction", Text721: "speed", Text4: "time",
+  Text9: "symptom", Text8: "narrative", Text13: "technician", Text10: "trackingCode", Text12: "actionCode", Text121: "incident" };
+const DELETE_Q = "Are You Absolutely Sure You Want To Delete This Item";
+const inputOf = (e: WorksheetEvent, narrative = e.narrative): EventInput => ({ car: e.car, consist: e.consist, location: e.location, direction: e.direction, speed: e.speed,
+  time: e.time, symptom: e.symptom, narrative, technician: e.technician, trackingCode: e.trackingCode, actionCode: e.actionCode, incident: e.incident });
 
+let optionsOnce: Promise<WorksheetOptions> | null = null;
+const options = () => optionsOnce ??= worksheetOptions().catch(e => { optionsOnce = null; throw e; });
+
+type Sheet = { date: string; log: EventLog | null; sel: number; form: EventInput; ca: string; cars: string[]; child: boolean };
+const kept: Sheet = { date: "", log: null, sel: 0, form: EMPTY, ca: "", cars: [], child: false };
+
+/** VHIE03I – Revenue Event Log / Vehicle Desk Work Sheet */
 export function WorksheetPage() {
   const app = useApp();
-  const [options, setOptions] = useState<WorksheetOptions | null>(null);
-  const [date, setDate] = useState("");
-  const [log, setLog] = useState<EventLog | null>(null);
-  const [picked, setPicked] = useState<WorksheetEvent | null>(null);
-  const [form, setForm] = useState<EventInput>(EMPTY), [ca, setCa] = useState("");
-  const [history, setHistory] = useState<SymptomHistory | null>(null);
-  const [message, setMessage] = useState<string | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  useEffect(() => { worksheetOptions().then(o => { setOptions(o); setDate(d => d || o.revenueDate); setMessage(o.message); }).catch(e => setError(errText(e))); }, []);
-  const run = async (f: () => Promise<void>) => { setBusy(true); setError(""); try { await f(); } catch (e) { setError(errText(e)); } finally { setBusy(false); } };
-  const list = async (d = date) => { const l = await worksheetEvents(d); setLog(l); setMessage(l.message); setPicked(null); };
-  const clear = () => { setPicked(null); setForm(EMPTY); setCa(""); setMessage(null); setError(""); setHistory(null); };
-  const pick = (e: WorksheetEvent) => run(async () => {
-    const c = await correctiveAction(log?.date ?? date, e.number);
-    setPicked(e); setCa(c.correctiveAction);
-    setForm({ car: e.car, consist: e.consist, location: e.location, direction: e.direction, speed: e.speed, time: e.time, symptom: e.symptom,
-      narrative: c.narrative || e.narrative, technician: e.technician, trackingCode: e.trackingCode, actionCode: e.actionCode, incident: e.incident });
-  });
-  const save = (f: () => Promise<{ message: string | null }>, relist = true) => run(async () => {
+  const [o, setO] = useState<WorksheetOptions | null>(null);
+  // back from a window it opened: what the sheet showed; otherwise a new sheet
+  const [k] = useState<Sheet>(() => kept.child ? { ...kept } : { date: "", log: null, sel: 0, form: EMPTY, ca: "", cars: [], child: false });
+  useEffect(() => { kept.child = false; }, []);
+  const [date, setDate] = useState(k.date);
+  const [log, setLog] = useState<EventLog | null>(k.log);
+  const [sel, setSel] = useState(k.sel);
+  const [form, setForm] = useState<EventInput>(k.form);
+  const [ca, setCa] = useState(k.ca);
+  const [cars, setCars] = useState<string[]>(k.cars);
+  const [described, setDescribed] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { Object.assign(kept, { date, log, sel, form, ca, cars }); }, [date, log, sel, form, ca, cars]);
+  // opening: the revenue date, code lists and create access (VHIE03IS-REVTIME, -INITIAL, VHIE03I-CHK_ACCESS)
+  useEffect(() => {
+    options().then(x => { setO(x); if (!k.date) setDate(mdy(x.revenueDate)); if (x.message) app.toast(x.message); }).catch(e => app.toast(text(e), "err"));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const events = log?.events ?? [];
+  const picked = sel ? events[sel - 1] : undefined;
+  const list = async (d = date) => { const l = await worksheetEvents(iso(d)); setLog(l); setSel(0); if (l.message) app.toast(l.message); };
+  const clear = () => { setSel(0); setForm(EMPTY); setCa(""); setCars([]); setDescribed(""); };
+  /** after Add / Update / Delete / CreMaint: the old message, the form cleared and the list read again */
+  const save = (f: () => Promise<{ message: string | null }>) => run(async () => {
     const r = await f();
-    if (relist) await list(log?.date ?? date);
-    setMessage(r.message); setForm(EMPTY); setCa(""); setPicked(null);
+    clear(); await list(log ? mdy(log.date) : date);
+    if (r.message) app.toast(r.message, "ok");
   });
-  const symptomText = options?.symptoms.find(s => s.code === form.symptom)?.description;
+  // VHIE03IS-MOVE + -GET-CA + -CON: the event in the form, its corrective action and the cars of its train
+  const pick = (i: number) => {
+    const e = events[i - 1]; setSel(i);
+    if (!e) return clear();
+    setForm(inputOf(e)); setCa(""); setCars([]); setDescribed(e.symptom);
+    void run(async () => {
+      const c = await correctiveAction(log!.date, e.number);
+      setCa(c.correctiveAction); if (c.narrative) setForm(f => ({ ...f, narrative: c.narrative }));
+      if (e.consist) {
+        const k = await worksheetConsistCars(e.consist, log!.date, { binDash: e.binDash, timeInService: e.timeInService, dateInServiceRev: e.dateInServiceRev, dateInService: e.dateInService });
+        setCars(k.cars);
+      }
+    });
+  };
+
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text1: { value: date },
+    VAGen_Container_Details_DATA_ROW: { rows: events.map(e => [e.hasIncident ? "X" : "", e.eventId, e.consist, e.location, e.direction, e.speed, e.time, e.symptom, e.car,
+      e.technician, e.narrative, e.trackingCode, e.actionText, e.incident, e.dateInServiceRev, e.dateInService, e.timeInService]), selected: [sel] },
+    ...Object.fromEntries(Object.entries(FORM).map(([w, k]) => [w, { value: form[k] }])),
+    Text11: { value: ca, enabled: false },   // CA-NARR: the old screen opens it on a picked event; the clean update API takes no corrective action (gap)
+    ...Object.fromEntries(CAR_FIELDS.map((w, i) => [w, { value: cars[i] ?? "" }])),
+    // the old enable rules: Print once listed, Add / Update / time by the selection, CreMaint for an event without incident
+    Push_Button2: { enabled: events.length > 0 },
+    pb1Add: { enabled: !picked }, Push_Button7: { enabled: !!picked }, Push_Button61: { enabled: !!picked },
+    pbtCreReqMaint: { enabled: !!picked && !picked.hasIncident && !!o?.createAllowed },
+    Text4: { enabled: !!picked },
+  }), [date, events, sel, form, ca, cars, picked, o]);
+
+  const open = (key: string, label: string, params: Record<string, unknown> = {}) => { kept.child = true; app.open({ kind: "screen", key, label, params }); };
+  const d = log ? log.date : iso(date);
   return (
-    <>
-      <PageHead title="Vehicle Desk Work Sheet" code="VHIE03I" />
-      <section aria-label="Revenue date" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>For revenue date<input type="date" className={field} value={date} onChange={e => setDate(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !date} onClick={() => run(() => list())}>List</button>
-          <button type="button" className={plain} onClick={() => app.open({ kind: "screen", key: "VHIE01I", label: "Event and Incident Log" })}>Incd Log</button>
-          <button type="button" className={plain} onClick={() => app.open({ kind: "screen", key: "VHIE06I", label: "Train or Car Look Up" })}>Car&gt;Con</button>
-        </div>
-      </section>
-      {log && log.events.length > 0 && <div className="mx-2 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-        <table aria-label="Events" className="w-full border-collapse text-[13px]">
-          <thead><tr>{["Incd", "Event Id", "Train", "Loc", "Dir", "Speed", "Time", "Symp Cd", "Car", "Tech", "Symptom Text", "Trk Cd", "Act Cd", "Incd No", "Date Insrv Rev", "Date Insrv", "Time Insrv"].map(h =>
-            <th key={h} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]">{h}</th>)}</tr></thead>
-          <tbody>{log.events.map(e => <tr key={e.number} onClick={() => pick(e)} aria-selected={picked?.number === e.number}
-            className={`cursor-pointer even:bg-slate-50 dark:even:bg-[#0f2032] ${picked?.number === e.number ? "outline outline-2 outline-bart-600" : ""}`}>
-            {[e.hasIncident ? "X" : "", e.eventId, e.consist, e.location, e.direction, e.speed, e.time, e.symptom, e.car, e.technician, e.narrative, e.trackingCode,
-              e.actionText, e.incident, e.dateInServiceRev, e.dateInService, e.timeInService].map((v, k) => <td key={k} className="whitespace-nowrap px-2 py-1">{v}</td>)}</tr>)}</tbody>
-        </table></div>}
-      <section aria-label="Event" className={panel}>
-        <div className="flex flex-wrap items-end gap-3">
-          {FIELDS.map(([k, l]) => <label key={k} className={label}>{l}<input className={`${field} w-24`} value={form[k]} disabled={k === "time" && !picked}
-            onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} /></label>)}
-        </div>
-        <label className={`${label} mt-3`}>Symptom code text &amp; user input<textarea className={`${field} h-16 py-1`} value={form.narrative} onChange={e => setForm(f => ({ ...f, narrative: e.target.value }))} /></label>
-        {symptomText && <p className="mt-1 text-[12px] text-slate-500">{symptomText}</p>}
-        <label className={`${label} mt-3`}>Corrective action text<textarea className={`${field} h-12 py-1`} value={ca} readOnly /></label>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !!picked} onClick={() => save(() => addEvent(form), false)}>Add</button>
-          <button type="button" className={plain} disabled={busy || !picked} onClick={() => picked && save(() => updateEvent(log!.date, picked.number, form))}>Update</button>
-          <button type="button" className={plain} disabled={busy || !picked} onClick={() => picked && window.confirm("Delete this event?") && save(() => deleteEvent(log!.date, picked.number, form))}>Delete</button>
-          <button type="button" className={plain} disabled={busy || !picked || picked.hasIncident || !options?.createAllowed}
-            onClick={() => picked && save(() => fileIncident(log!.date, picked.number, form))}>CreMaint</button>
-          <button type="button" className={plain} disabled={busy || !form.symptom} onClick={() => run(async () => setHistory(await symptomHistory(form.symptom)))}>Search</button>
-          <button type="button" className={plain} onClick={() => app.open({ kind: "screen", key: "VHST05I", label: "Consist Tracking" })}>St Train</button>
-          <button type="button" className={plain} onClick={clear}>Clear</button>
-        </div>
-        <Alert text={error} /><Note text={message} />
-      </section>
-      {history && <HistoryTable h={history} />}
-    </>
+    <BoundScreen code="VHIE03I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "Text1") setDate(String(v)); else if (FORM[w]) setForm(f => ({ ...f, [FORM[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (w === "VAGen_Container_Details_DATA_ROW") pick(i); }}
+      onCommit={w => {
+        // VHIE03IS-CAR-NO: the car's train and its cars; VHIE03IS-CON: the train's cars; VHIE03IS-SYMP-DESC: the code's text
+        if (w === "Text2" && form.car.trim() && !picked) void run(async () => {
+          const r = await worksheetConsistOfCar(form.car.trim());
+          if (r.message) return app.toast(r.message);
+          setForm(f => ({ ...f, consist: r.consist })); setCars((await worksheetConsistCars(r.consist, d)).cars);
+        });
+        if (w === "Text7" && form.consist.trim() && !picked) void run(async () => { const r = await worksheetConsistCars(form.consist.trim(), d); setCars(r.cars); if (r.message) app.toast(r.message); });
+        if (w === "Text9" && form.symptom.trim() && form.symptom !== described) {
+          setDescribed(form.symptom);
+          const s = o?.symptoms.find(x => x.code.trim() === form.symptom.trim());
+          setForm(f => ({ ...f, narrative: s ? s.description : "Not a Valid Symptom Code" }));
+        }
+      }}
+      onPress={w => {
+        if (w === "Push_Button3") return void run(() => list());
+        if (w === "pb1Add") return void save(() => addEvent(form));
+        if (w === "Push_Button7" && picked) return void save(() => updateEvent(d, picked.number, form));
+        if (w === "Push_Button61" && picked) return void app.confirm(DELETE_Q).then(ok => { if (ok) void save(() => deleteEvent(d, picked.number, form)); });
+        if (w === "pbtCreReqMaint" && picked) return void save(() => fileIncident(d, picked.number, form));
+        if (w === "Push_Button5") return clear();
+        if (w === "Push_Button6") return open("egl:VHIE01I", "Revenue Incident Log", { from: d, to: d, list: true });
+        if (w === "Push_Button2") return open("egl:VHIE02I", "Reports Criteria Selection", { from: d, to: d, report: "VHIE03I", event: picked?.eventId ?? "" });
+        if (w === "Push_Button4") return open("egl:VHST05I", "Consist Tracking", { car: form.car, consist: form.consist, symptom: form.symptom });
+        if (w === "Push_Button9") return form.symptom.trim() ? open("egl:VHIE07I", "Search Event and Incident Data", { symptom: form.symptom.trim() })
+          : app.toast("YOU HAVE NOT ENTERED A SYMPTOM CODE TO SEARCH ON");
+        if (w === "Push_Button8") return open("egl:VHIE06I", "Train or Car Look Up");
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }
 
-function HistoryTable({ h }: { h: SymptomHistory }) {
+const codes = (l: { code: string }[] = []) => l.map(c => c.code);
+const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
+
+/** VHIE04I – Event Log Detail: one logged event (params: the event and its revenue date); Update, Delete, CreReqMaint */
+export function EventDetailPage() {
+  const app = useApp();
+  const { event, date = "" } = usePageParams<{ event: WorksheetEvent; date: string }>();
+  const [o, setO] = useState<WorksheetOptions | null>(null);
+  const [form, setForm] = useState<EventInput>(event ? inputOf(event) : EMPTY);
+  const [ca, setCa] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    options().then(setO).catch(e => app.toast(text(e), "err"));
+    if (event && date) correctiveAction(date, event.number).then(c => { setCa(c.correctiveAction); if (c.narrative) setForm(f => ({ ...f, narrative: c.narrative })); }).catch(() => undefined);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const syms = codes(o?.symptoms), techs = codes(o?.technicians), acts = codes(o?.actions), trks = codes(o?.trackingCodes);
+  const desc = (l: { code: string; description: string }[] = [], v: string) => l.find(c => c.code.trim() === v.trim())?.description ?? "";
+  const F: Record<string, keyof EventInput> = { Text2: "car", Text7: "consist", Text4: "time", Text5: "location", Text6: "direction", Text8: "narrative", Text721: "speed", Text121: "incident" };
+  const L: Record<string, [keyof EventInput, string[]]> = { "Drop-down_List3": ["symptom", syms], Combo_Box111: ["technician", techs], "Drop-down_List2": ["actionCode", acts],
+    "Drop-down_List1": ["trackingCode", trks] };
+  const widgets: Record<string, BoundWidget> = {
+    Text1: { value: event?.eventId ?? "" }, Text11: { value: ca },
+    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: form[k] }])),
+    ...Object.fromEntries(Object.entries(L).map(([w, [k, items]]) => [w, { items, selected: [at(items, form[k])] }])),
+    Text41: { value: desc(o?.actions, form.actionCode) }, Text81: { value: desc(o?.trackingCodes, form.trackingCode) },
+    Push_Button3: { enabled: !!event }, Push_Button6: { enabled: !!event },
+    Push_Button4: { enabled: !!event && !event.hasIncident && !!o?.createAllowed },
+  };
+  const save = async (f: () => Promise<{ message: string | null }>) => {
+    setBusy(true);
+    try { const r = await f(); if (r.message) app.toast(r.message, "ok"); app.back(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  };
   return (
-    <section aria-label="Symptom history" className={panel}>
-      <p className="text-[13px] text-slate-600 dark:text-[#c9d6e4]">Symptom {h.symptom}: {h.events} events, {h.incidents} incidents, {h.from} to {h.to}</p>
-      <Note text={h.message} />
-      {h.rows.length > 0 && <div className="mt-2 overflow-x-auto"><table aria-label="Symptom events and incidents" className="w-full border-collapse text-[13px]">
-        <thead><tr>{["I/E", "Car No", "Symp Cd", "Date Insrv", "Time Insrv", "Con No", "Incident No", "Cars", "Narrative"].map(x =>
-          <th key={x} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]">{x}</th>)}</tr></thead>
-        <tbody>{h.rows.map((r, n) => <tr key={n} className="even:bg-slate-50 dark:even:bg-[#0f2032]">
-          {[r.type, r.car, r.symptom, r.dateInService, r.timeInService, r.consist, r.incident, r.cars.filter(Boolean).join(" "), r.narrative].map((v, k) =>
-            <td key={k} className="whitespace-nowrap px-2 py-1">{v}</td>)}</tr>)}</tbody>
-      </table></div>}
-    </section>
+    <BoundScreen code="VHIE04I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setForm(f => ({ ...f, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => { const l = L[w]; if (l) setForm(f => ({ ...f, [l[0]]: i > 0 ? (l[1][i - 1] ?? "").trim() : "" })); }}
+      onPress={w => {
+        if (w === "Push_Button3" && event) return void save(() => updateEvent(date, event.number, form));
+        if (w === "Push_Button6" && event) return void app.confirm(DELETE_Q).then(ok => { if (ok) void save(() => deleteEvent(date, event.number, form)); });
+        if (w === "Push_Button4" && event) return void save(() => fileIncident(date, event.number, form));
+        if (w === "Push_Button2") return app.open({ kind: "screen", key: "egl:VHIE02I", label: "Reports Criteria Selection", params: { from: date, to: date, report: "VHIE04I" } });
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }
 
+/** VHIE07I – Search Event and Incident Data: the events and incidents of the work sheet's symptom code over N days */
 export function SymptomHistoryPage() {
-  const [symptom, setSymptom] = useState(""), [days, setDays] = useState("");
-  const [h, setH] = useState<SymptomHistory | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const app = useApp();
+  const { symptom = "" } = usePageParams<{ symptom: string }>();
+  const [days, setDays] = useState("90");
+  const [h, setH] = useState<SymptomHistory | null>(null);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const list = async () => {
+    if (!symptom) return setMsg("YOU HAVE NOT ENTERED A SYMPTOM CODE TO SEARCH ON");
+    setBusy(true); setMsg("");
+    try { const r = await symptomHistory(symptom, days.trim() || undefined); setH(r); setMsg(r.message ?? ""); }
+    catch (e) { app.toast(text(e), "err"); }
+    finally { setBusy(false); }
+  };
+  const widgets: Record<string, BoundWidget> = {
+    Text1: { value: msg }, Text2: { value: days },
+    VAGen_Container_Details_DATA_ROW: { rows: (h?.rows ?? []).map(r => [r.type, r.car, r.symptom, r.dateInService, r.timeInService, r.consist, r.incident,
+      ...Array.from({ length: 10 }, (_, i) => r.cars[i] ?? ""), r.narrative]), selected: [0] },
+  };
   return (
-    <>
-      <PageHead title="Symptom Code History" code="VHIE07I" />
-      <section aria-label="Criteria" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Symptom code<input className={`${field} w-24`} value={symptom} onChange={e => setSymptom(e.target.value)} /></label>
-          <label className={label}>Days<input className={`${field} w-20`} inputMode="numeric" placeholder="90" value={days} onChange={e => setDays(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !symptom} onClick={async () => {
-            setBusy(true); setError("");
-            try { setH(await symptomHistory(symptom, days || undefined)); } catch (e) { setError(errText(e)); } finally { setBusy(false); }
-          }}>List</button>
-        </div>
-        <Alert text={error} />
-      </section>
-      {h && <HistoryTable h={h} />}
-    </>
+    <BoundScreen code="VHIE07I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "Text2") setDays(String(v)); }}
+      onPress={w => {
+        if (w === "Push_Button2") return void list();
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }

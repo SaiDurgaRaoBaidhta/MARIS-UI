@@ -37,7 +37,7 @@ export interface PlanSource {
 }
 
 type Item = unknown[];
-type Opts = { color?: string; w?: number; fill?: string; dash?: string; arrow?: boolean };
+type Opts = { color?: string; w?: number; fill?: string; dash?: string; arrow?: boolean; d2?: string; cls?: string; outline?: boolean; brace?: boolean };
 
 export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): PlanSource {
   const s = spec.s ?? 1, ox = spec.x1, oy = spec.y1, code = model.yard, kind = model.shop ? "shop" : "yard";
@@ -48,8 +48,10 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
   const cv = el("div", "canvas " + (update ? "upd" : "inq"), { position: "relative", width: px(Math.round((spec.x2 - spec.x1) * s)), height: px(Math.round((spec.y2 - spec.y1) * s)) });
   win.appendChild(cv); root.appendChild(win); f.appendChild(root);
   cv.classList.add(kind === "shop" || spec.font === "shop" ? "shop" : "yardmap");
+  cv.dataset.map = kind + ":" + code;                       // the 3D module tells the maps apart by this (shop:DY, yard:MB …)
   if (spec.small) cv.classList.add("small");
   if (spec.tiny) cv.classList.add("tiny");
+  if ((spec as { exact?: boolean }).exact) { cv.classList.add("map-exact"); cv.dataset.map = code; }   // a copy of the client's screen (reference v4)
 
   const svg = document.createElementNS(SVGNS, "svg");
   svg.setAttribute("width", cv.style.width);
@@ -57,7 +59,7 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
   svg.setAttribute("class", "map-svg" + (spec.authored ? " authored" : "") + (spec.bmpArt ? " bmp-art" : ""));
   const mid = "ah-m3d-" + code + (model.shop ? "s" : "y");
   svg.innerHTML = '<defs><marker id="' + mid + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">' +
-    '<path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker></defs>';
+    '<path d="M0,0 L10,5 L0,10 z" fill="#4a4a4a"/></marker></defs>';   // every arrow: one dark colour and head (reference v4)
   const g = document.createElementNS(SVGNS, "g");
   g.setAttribute("transform", "scale(" + s + ") translate(" + (-ox) + " " + (-oy) + ")");
   svg.appendChild(g);
@@ -73,7 +75,7 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
       ([[gR, gap + lw, o.color, "trk"], [gRi, Math.max(.5, gap - lw), null, "trk-in"]] as const).forEach(([grp, wd, col, cls]) => {
         const e = document.createElementNS(SVGNS, tag);
         Object.keys(attrs).forEach(k => e.setAttribute(k, String(attrs[k])));
-        e.setAttribute("fill", "none"); e.setAttribute("stroke-width", String(wd)); e.setAttribute("class", cls);
+        e.setAttribute("fill", "none"); e.setAttribute("stroke-width", String(wd)); e.setAttribute("class", cls + (o!.cls ? " " + o!.cls : ""));   // the spec's own class (Daly City shop: dy-on, lead)
         if (col) e.setAttribute("stroke", col);
         grp.appendChild(e);
       });
@@ -86,7 +88,10 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
     e.setAttribute("vector-effect", "non-scaling-stroke");
     e.setAttribute("fill", o.fill || "none");
     if (o.dash) e.setAttribute("stroke-dasharray", o.dash);
-    if (o.arrow) e.setAttribute("marker-end", "url(#" + mid + ")");
+    if (o.outline) e.setAttribute("data-over", "1");
+    if (o.arrow) { e.setAttribute("marker-end", "url(#" + mid + ")"); e.setAttribute("stroke", "#4a4a4a"); }   // every arrow: the one dark colour
+    if (o.brace) e.setAttribute("data-brace", "1");
+    if (o.d2) e.setAttribute("data-2d", o.d2);   // 'only': a 2D-only touch-up line; 'off': kept for the 3D, not shown in 2D
     g.appendChild(e);
   }
   function put(e: HTMLElement, x: number, y: number) { e.style.position = "absolute"; e.style.left = px(X(x)); e.style.top = px(Y(y)); cv.appendChild(e); return e; }
@@ -177,6 +182,19 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
       const c = cv.querySelector('[data-track="' + str(1) + '"][data-idx="' + n(2) + '"]');
       if (c) c.classList.add("wash");
     }
+  });
+  // the reference's map view, after drawing (reference v4, enhanceMap's track-line pass): the 3D module reads these marks and
+  // colours. A copy of the client's screen (map-exact) keeps its own colours.
+  if (!cv.classList.contains("map-exact")) cv.querySelectorAll(".map-svg line, .map-svg path, .map-svg polyline").forEach(e => {
+    if (e.classList.contains("trk") || e.classList.contains("trk-in") || /^#3f8ad[69]$|^#4ba6ea$/i.test(e.getAttribute("stroke") || "")) return;
+    const st = (e.getAttribute("stroke") || "").toLowerCase();
+    if (st === "#3f8ad5") e.classList.add("rail-trace");                       // a rail traced from the original screen
+    if (st === "#1e8fe0") { (e as SVGElement).dataset.pocket = "1"; e.setAttribute("stroke", "#4a4a4a"); if ((e.getAttribute("fill") || "none") !== "none") e.setAttribute("fill", "#4a4a4a"); return; }   // drawn arrows: the one arrow colour
+    if (st === "#3f8ad3") return;                                              // Millbrae: the 3D centre lines keep their colour
+    if (st === "#3f8ad4") e.classList.add("ink-only");                         // an outline drawn for the 3D map only
+    if (st === "#3f8ad8") { e.setAttribute("stroke", "#8ea2bc"); e.setAttribute("stroke-width", "2.2"); e.setAttribute("stroke-linecap", "round"); }
+    else if (e.closest("marker") || e.getAttribute("marker-end")) return;     // arrows keep their dark colour
+    else if (st) e.setAttribute("stroke", "#7b8aa0");
   });
   return { f, root, canvas: cv, carOf: e => cars.get(e) ?? null };
 }

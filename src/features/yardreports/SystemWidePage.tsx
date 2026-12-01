@@ -1,39 +1,39 @@
-/* The BART system-wide map (old screen VHSW01I), on the clean API: the places the old map marks, marked when cars are there. */
-import { useCallback, useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* The BART system-wide map (old screen VHSW01I), drawn as the old screen (BoundScreen) with its widgets bound by their EGL names,
+ * as VHSW01IConnections bound them. Opening and ReFresh run VHSW01IS-INIT (VHSW01A for yard SW); a place's square shows "T"
+ * when MARIS has a car there (VHSW01IS-LOAD: MACART, OKS, BAYFAIR, M90). A square opens that track's window (VHSW01IS-TRACK ->
+ * VHYT08I, yard SW), the T-95 square the pseudo track (VHSW01IS-PSEUDO), Print the yard car list (VHSW01IS-PRINT -> VHYT24I);
+ * back from the track window the map loads again (Vhyt08i closedWidget -> VHSW01IS-INIT: the page opens afresh). */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { openWindow, text } from "@/features/yardqueries/bound";
+import { useApp } from "@/shared/lib/app-state";
 import { fetchSystemWide, type SystemWide } from "./api";
 
+/** the squares: EGL name -> the place (VHSW01IW field / YRD-SUB-LOC) */
+const PLACES: Record<string, string> = { Push_Button414: "MACART", Push_Button4141: "OKS", Push_Button4142: "BAYFAIR", Push_Button4143: "M90" };
+const YARD = "SW";
+
 export function SystemWidePage() {
+  const app = useApp();
   const [data, setData] = useState<SystemWide | null>(null);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
-    setBusy(true); setError("");
-    try { setData(await fetchSystemWide()); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
+    setBusy(true);
+    try { setData(await fetchSystemWide()); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  }, [app]);
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const widgets = useMemo<Record<string, BoundWidget>>(() => Object.fromEntries(Object.entries(PLACES).map(([w, place]) =>
+    [w, { value: data?.locations.find(l => l.location.trim() === place)?.cars.length ? "T" : "" }])), [data]);
+  const yard = data?.yard || YARD;
   return (
-    <>
-      <PageHead title="BART System Wide Map" code="VHSW01I" />
-      <section aria-label="System wide map" className="mx-2 mb-6 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <button type="button" className="mb-3 h-9 rounded-lg border border-slate-300 px-4 font-semibold disabled:opacity-50 dark:border-line-dark"
-                disabled={busy} onClick={() => void load()}>Refresh</button>
-        {!data && !error && <p role="status" className="text-slate-500">Loading the map from MARIS…</p>}
-        {error && <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {data?.locations.map(l => (
-            <div key={l.location} role="group" aria-label={l.location}
-                 className={`rounded-xl border p-3 ${l.cars.length ? "border-bart-600 bg-bart-50 dark:bg-[#12263b]" : "border-slate-200 dark:border-line-dark"}`}>
-              <p className="font-semibold">{l.location}</p>
-              <p className="text-sm text-slate-600 dark:text-[#c9d6e4]">{l.cars.length ? `${l.cars.length} car${l.cars.length === 1 ? "" : "s"}` : "No cars"}</p>
-              {l.cars.length > 0 && <p className="mt-1 font-mono text-[12px]">{l.cars.map(c => <span key={c} className="mr-2">{c}</span>)}</p>}
-            </div>
-          ))}
-        </div>
-      </section>
-    </>
+    <BoundScreen code="VHSW01I" widgets={widgets} busy={busy}
+      onPress={w => {
+        if (PLACES[w]) return openWindow(app, "VHYT08I", PLACES[w], { yrdTrkgYrd: yard, yrdSubLoc: PLACES[w] });
+        if (w === "Push_Button41411") return openWindow(app, "VHYT08I", "T-95", { yrdTrkgYrd: yard, yrdSubLoc: "T-95" });
+        if (w === "Push_Button1") return void load();
+        if (w === "Push_Button3") return openWindow(app, "VHYT24I", "Yard Car List", { yrdTrkgYrd: yard });
+        if (w === "Push_Button2") return app.back();
+      }} />
   );
 }

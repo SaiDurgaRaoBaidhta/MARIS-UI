@@ -1,11 +1,12 @@
 import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
 import fs from 'fs'; import { PNG } from 'pngjs'; import pixelmatch from 'pixelmatch';
 const OUT = process.argv[2];
 const b = await chromium.launch({ channel: 'chrome' });
 for (const theme of ['light', 'dark']) {
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme });
   const r = await ctx.newPage(), n = await ctx.newPage();
-  await r.goto(new URL('../../maris-2-v4.html', import.meta.url).href); await r.waitForSelector('.lg-go'); await r.waitForTimeout(1200);
+  await r.goto(REF); await r.waitForSelector('.lg-go'); await r.waitForTimeout(1200);
   await n.goto('http://localhost:5179'); await n.waitForSelector('#lg-pw'); await n.waitForTimeout(800);
   await r.screenshot({ path: `${OUT}/${theme}-login.ref.png` }); await n.screenshot({ path: `${OUT}/${theme}-login.new.png` });
   await r.click('.lg-go'); await r.waitForFunction(() => document.querySelectorAll('.sd-sec').length > 0); await r.waitForTimeout(2500);

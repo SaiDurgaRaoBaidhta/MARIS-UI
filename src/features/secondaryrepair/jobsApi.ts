@@ -7,7 +7,11 @@ export interface Comment { number: number; text: string; userGroup: string; date
 export interface Comments { job: string; doc: number; kind: string; count: number; comment: Comment | null }
 export interface InDoorOptions { workTypes: Code[]; repairAreas: Code[]; departments: string[]; workType: string; equipmentIdDepartments: string[] }
 export interface SplitSubJob { doc: number; repairArea: string; comment: string }
-export interface SplitJob { job: string; status: string; car: string; dept: string; equipmentType: string; equipmentId: string; nextDoc: number; repairArea: string; subJobs: SplitSubJob[] }
+export interface SplitJob { job: string; status: string; car: string; dept: string; equipmentType: string; equipmentId: string; nextDoc: number; repairArea: string; subJobs: SplitSubJob[];
+  equipmentLocation?: string; incident?: string; printControlNo?: string; sentFrom?: string }
+/** one sub job of the job split (VHSR08IS-RET-NARR: VHSR08B) with its job comments */
+export interface SplitSubJobDetail { job: string; doc: number; status: string; workType: string; repairArea: string; dateIn: string; stockNo: string; serialNo: string;
+  quantity: number; comments: { number: number; text: string; date: string; time: string; userGroup: string }[] }
 export interface Repair { stockNo: string; serialNo: string; component: string; faultCode: string; quantity: number }
 export interface RepairDetail { job: string; doc: number; status: string; repairs: Repair[] }
 export interface RepairLine { stockNo: string; serialNo: string; component: string; faultCode: string; quantity: number | null }
@@ -26,13 +30,17 @@ export const updateComment = (jobNo: string, doc: number, kind: string, n: numbe
 
 export const inDoorOptions = () => get<InDoorOptions>("/secondary-repair/in-door/options");
 export const equipmentTypes = (dept: string) => get<Code[]>(`/secondary-repair/departments/${enc(dept)}/equipment-types`);
+export const equipment = (dept: string, id: string) => get<{ type: string; location: string }>(`/secondary-repair/departments/${enc(dept)}/equipment/${enc(id)}`);
 export const createJob = (j: Record<string, unknown>) => post<{ job: string; message: string; overThreshold: boolean }>("/secondary-repair/jobs", j);
 
 export const splitOptions = () => get<{ workTypes: Code[]; repairAreas: Code[]; workType: string }>("/secondary-repair/job-split/options");
 export const splitJob = (job: string) => get<SplitJob>(`/secondary-repair/job-split/${enc(job)}`);
+export const splitSubJob = (job: string, doc: number) => get<SplitSubJobDetail>(`/secondary-repair/job-split/${enc(job)}/sub-jobs/${doc}`);
 export const createSubJob = (job: string, s: Record<string, unknown>) => post<{ doc: number; message: string; job: SplitJob }>(`/secondary-repair/job-split/${enc(job)}/sub-jobs`, s);
 
 export const repairDetail = (jobNo: string, doc: number) => get<RepairDetail>(`/secondary-repair/repair-detail?${q({ jobNo, doc })}`);
+export const kit = (kitNo: string) => get<{ kitNo: string; description: string }>(`/secondary-repair/kits/${enc(kitNo)}`);
+export const stockDescription = (stockNo: string) => get<Record<string, string>>(`/secondary-repair/stock/${enc(stockNo)}/short-description`);
 export const addRepairs = (r: { jobNo: string; doc: number; kitNo: string; noRepair: boolean; lines: RepairLine[] }) =>
   post<{ message: string; detail: RepairDetail }>("/secondary-repair/repair-detail", r);
 

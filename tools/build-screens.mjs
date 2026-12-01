@@ -88,6 +88,14 @@ for (const f of fs.readdirSync(IN + '/screens')) {
     s.meta = { module: e.module, progs: e.progs, reads: e.reads, writes: e.writes, inputs: e.inputs };
   }
   tokenize(s);
+  // a web page (flow) is spread to the page width by the reference after it is drawn: its full-width blocks follow the
+  // window instead of keeping the width they had when captured (root = 100%, its full-width children = 100% minus margins)
+  if (s.flow && s.body) for (const r of s.body) {
+    if (typeof r === 'string' || !r.s?.width || Math.abs(px(r.s.width) - s.cw) > 2) continue;
+    r.s.width = '100%';
+    for (const k of r.k || []) if (typeof k !== 'string' && k.s?.width && px(k.s.width) >= s.cw - 90 && px(k.s.width) <= s.cw)
+      k.s.width = `calc(100% - ${Math.round(s.cw - px(k.s.width))}px)`;
+  }
   const menu = menuOf(s); if (menu) s.menu = menu;
   // a screen wider / taller than its canvas (VHCF01I scrolls sideways in the reference): size it to its content
   if (s.body && !s.flow) { const ext = extent(s.body); s.cw = Math.max(s.cw, ext.r + 8); s.ch = Math.max(s.ch, ext.b + 8); }

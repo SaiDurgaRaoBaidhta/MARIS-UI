@@ -1,10 +1,16 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect } from "react";
 import { describe, expect, it } from "vitest";
-import { AppProvider, useApp } from "@/shared/lib/app-state";
+import { CLEAN_PAGES } from "@/features/screens/cleanPages";
 import { fakeMiddleware } from "@/test/fetch";
-import { CarMovePage, OrientationPage, YardPrintPage } from "./MovePages";
+import { button, field, onScreen, renderScreen, rowsOf } from "@/test/screens";
+
+/** a widget of the screen in front by its EGL name */
+const w = (name: string) => {
+  const e = document.querySelector<HTMLElement>(`.frame [data-w="${name}"], .frame [name="${name}"]`);
+  if (!e) throw new Error(`no widget ${name}`);
+  return e;
+};
 
 const position = (slot: number, car = "", extra: object = {}) => ({
   slot, position: car ? slot : 0, carShown: car ? `<${car}` : "", car, pseudoTrain: "", status: car ? "GO" : "", previousStatus: "",
@@ -17,75 +23,59 @@ const TRACK = {
   moveTo: [{ code: "T-13", description: "TRACK THIRTEEN" }, { code: "T-14", description: "TRACK FOURTEEN" }],
   canPseudoTrain: true, canMoveYard: false, message: "",
 };
+const base = { "GET /api/v1/auth/csrf": () => ({ status: 204 }) };
 
-/** opens the page under test with a key, as another page would */
-function Open({ code, query, children }: { code: string; query: string; children: React.ReactNode }) {
-  const app = useApp();
-  useEffect(() => { app.open({ kind: "screen", key: `egl:${code}?${query}`, label: code }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const top = app.stack[app.stack.length - 1];
-  return <>{children}<p data-testid="opened">{top && top.kind === "screen" ? top.key : ""}</p></>;
-}
-
-const page = (code: string, query: string, el: React.ReactNode) => render(<AppProvider><Open code={code} query={query}>{el}</Open></AppProvider>);
-
-describe("car move page (old VHYT11I)", () => {
+describe("car move (old VHYT11I), drawn as the old screen", () => {
   it("shows the track opened from a map and sends the clicked positions with Move", async () => {
-    const mw = fakeMiddleware({
-      "GET /api/v1/yard-tracking/car-moves": () => ({ body: TRACK }),
-      "POST /api/v1/yard-tracking/car-moves/actions": () => ({ body: { message: "SUCESSFUL MOVE", question: null, opens: null, with: {}, track: TRACK } }),
-    });
-    page("VHYT11I", "yrdTrkgYrd=CY&yrdSubLoc=T-12&toYrdSubLoc=T-13", <CarMovePage />);
-    expect(await screen.findByText(/TRACK TWELVE/)).toBeInTheDocument();
-    expect(mw.calls("/api/v1/yard-tracking/car-moves")[0].query.get("toSubLocation")).toBe("T-13");
-    await userEvent.click(screen.getByRole("button", { name: "Position 1" }));
-    await userEvent.click(screen.getByRole("button", { name: "Position 3" }));
-    await userEvent.click(screen.getByRole("button", { name: "Move" }));
-    expect(await screen.findByText("SUCESSFUL MOVE")).toBeInTheDocument();
-    const body = mw.calls("/api/v1/yard-tracking/car-moves/actions")[0].body;
-    expect(body).toMatchObject({ yard: "CY", subLocation: "T-12", toSubLocation: "T-13", slots: [1, 3], action: "move" });
+    const mw = fakeMiddleware({ ...base, "GET /api/v1/yard-tracking/car-moves": () => ({ body: TRACK }),
+      "POST /api/v1/yard-tracking/car-moves/actions": () => ({ body: { message: "Car(s) moved", question: null, opens: null, with: {}, track: TRACK } }) });
+    renderScreen("VHYT11I?yrdTrkgYrd=CY&yrdSubLoc=T-12&toYrdSubLoc=T-13"); await onScreen("VHYT11I");
+    await waitFor(() => expect(field("Text2131211")).toHaveValue("<1102"));            // CAR-NO-2
+    expect(Object.fromEntries(mw.calls("/api/v1/yard-tracking/car-moves")[0].query)).toEqual({ yard: "CY", subLocation: "T-12", toSubLocation: "T-13", page: "1" });
+    expect(field<HTMLSelectElement>("Drop-down_List1").value).toBe("1");                // Move to Location: T-13
+    expect(w("Push_Button61")).not.toBeVisible();                                      // Mve Yrd hidden for this group
+    await userEvent.click(w("Push_Button182"));                                         // position 11
+    await userEvent.click(button("Move"));
+    expect(await screen.findByText("Car(s) moved")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/yard-tracking/car-moves/actions")[0].body).toMatchObject({ yard: "CY", subLocation: "T-12", toSubLocation: "T-13", page: 1, slots: [11], action: "move" });
   });
 
-  it("opens the orientation window with the values the old window passes", async () => {
-    fakeMiddleware({
-      "GET /api/v1/yard-tracking/car-moves": () => ({ body: TRACK }),
+  it("opens the orientation window (VHYT13I) with the values the old window passes, and changes the mark", async () => {
+    const o = { yard: "CY", subLocation: "T-12", cars: ["<1101", "<1102"], car: "1102", orientations: ["<", ">"], current: "<", canChange: true, message: "" };
+    const mw = fakeMiddleware({ ...base, "GET /api/v1/yard-tracking/car-moves": () => ({ body: TRACK }),
       "POST /api/v1/yard-tracking/car-moves/actions": () => ({ body: { message: "", question: null, opens: "VHYT13I",
-        with: { yrdTrkgYrd: "CY", yrdSubLoc: "T-12", carNo: "1103", posnNo: 3 }, track: TRACK } }),
-    });
-    page("VHYT11I", "yrdTrkgYrd=CY&yrdSubLoc=T-12", <CarMovePage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Position 3" }));
-    await userEvent.click(screen.getByRole("button", { name: "Orientation" }));
-    await waitFor(() => expect(screen.getByTestId("opened")).toHaveTextContent("egl:VHYT13I?yrdTrkgYrd=CY&yrdSubLoc=T-12&carNo=1103&posnNo=3"));
+        with: { yrdTrkgYrd: "CY", yrdSubLoc: "T-12", carNo: "1102", posnNo: 2 }, track: TRACK } }),
+      "GET /api/v1/yard-tracking/orientation": () => ({ body: o }),
+      "POST /api/v1/yard-tracking/orientation": () => ({ body: { ...o, current: ">", message: "Orientation changed" } }) });
+    renderScreen("VHYT11I?yrdTrkgYrd=CY&yrdSubLoc=T-12"); await onScreen("VHYT11I");
+    await waitFor(() => expect(field("Text2131211")).toHaveValue("<1102"));
+    await userEvent.click(button("Orientation"));
+    await onScreen("VHYT13I");
+    expect(Object.fromEntries(mw.calls("/api/v1/yard-tracking/orientation")[0].query)).toEqual({ yard: "CY", subLocation: "T-12", carNo: "1102" });
+    await waitFor(() => expect(field<HTMLSelectElement>("Drop-down_List2").value).toBe("2"));
+    expect(w("pbChange")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "2");
+    await userEvent.click(button("Change"));
+    await waitFor(() => expect(field("Text1")).toHaveValue("Orientation changed"));
+    expect(mw.calls("/api/v1/yard-tracking/orientation").find(c => c.method === "POST")?.body).toEqual({ yard: "CY", subLocation: "T-12", carNo: "1102", orientation: ">" });
   });
 });
 
-describe("orientation page (old VHYT13I)", () => {
-  it("shows the car's marks and changes to the other one", async () => {
-    const view = { yard: "CY", subLocation: "T-12", cars: ["<1101 ", " 1102>", "<1103 "], car: "1103", orientations: ["<", ">"], current: "<",
-      canChange: false, message: "Select new orientation for car." };
-    const mw = fakeMiddleware({
-      "GET /api/v1/yard-tracking/orientation": () => ({ body: view }),
-      "POST /api/v1/yard-tracking/orientation": () => ({ body: { ...view, current: ">", message: "Orientation for car 1103 is updated." } }),
-    });
-    page("VHYT13I", "yrdTrkgYrd=CY&yrdSubLoc=T-12&carNo=1103", <OrientationPage />);
-    expect(await screen.findByText("Select new orientation for car.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Change" })).toBeDisabled();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Orientation" }), ">");
-    await userEvent.click(screen.getByRole("button", { name: "Change" }));
-    expect(await screen.findByText("Orientation for car 1103 is updated.")).toBeInTheDocument();
-    expect(mw.calls("/api/v1/yard-tracking/orientation").at(-1)!.body).toMatchObject({ carNo: "1103", orientation: ">" });
-  });
-});
-
-describe("yard print page (old VHYT24I)", () => {
+describe("yard print (old VHYT24I)", () => {
   it("prints the yard's car list on the printer chosen", async () => {
-    const mw = fakeMiddleware({
-      "GET /api/v1/yard-tracking/yard-print": () => ({ body: { yard: "CY", printers: [{ location: "DUBLIN", name: "DUBLNHP1" }] } }),
-      "POST /api/v1/yard-tracking/yard-print": () => ({ body: { yard: "CY" } }),
-    });
-    page("VHYT24I", "yrdTrkgYrd=CY", <YardPrintPage />);
-    await userEvent.click(await screen.findByRole("radio"));
-    await userEvent.click(screen.getByRole("button", { name: "Hard Copy" }));
-    expect(await screen.findByText(/Sent to DUBLNHP1/)).toBeInTheDocument();
-    expect(mw.calls("/api/v1/yard-tracking/yard-print").at(-1)!.body).toMatchObject({ yard: "CY", printer: "DUBLNHP1" });
+    const mw = fakeMiddleware({ ...base, "GET /api/v1/yard-tracking/yard-print": () => ({ body: { yard: "CY", printers: [{ location: "CONCORD SHOP", name: "CONCHP1" }] } }),
+      "POST /api/v1/yard-tracking/yard-print": () => ({ body: { yard: "CY" } }) });
+    renderScreen("VHYT24I?yrdTrkgYrd=CY"); await onScreen("VHYT24I");
+    await waitFor(() => expect(rowsOf("cntPrinterdet")[0]).toEqual(["CONCORD SHOP", "CONCHP1"]));
+    expect(field("Text1")).toHaveValue("CY");
+    expect(button("Hard Copy")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByText("CONCORD SHOP"));
+    await userEvent.click(button("Hard Copy"));
+    expect(await screen.findByText(/The report is sumitted/)).toBeInTheDocument();
+    expect(mw.calls("/api/v1/yard-tracking/yard-print").find(c => c.method === "POST")?.body).toEqual({ yard: "CY", printer: "CONCHP1" });
+  });
+
+  it("is the page of the old screens", () => {
+    for (const code of ["VHYT11I", "VHYT13I", "VHYT24I"]) expect(CLEAN_PAGES[code]).toBeDefined();
   });
 });

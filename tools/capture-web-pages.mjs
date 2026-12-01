@@ -1,18 +1,19 @@
 // The web pages (MARIS Print, ColdFusion, NOGO, Train Summary, Availability, Car Cleaner, Car Move, WDMS) flow with their own CSS:
 // capture them with their computed look inlined, so the React side can draw them without that CSS.
 import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
 import fs from 'fs';
 const OUT = process.argv[2];
 const b = await chromium.launch({ channel: 'chrome' });
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-await p.goto(new URL('../../maris-2-v4.html', import.meta.url).href); await p.waitForSelector('.lg-go');
-await p.selectOption('.lg-user', 'MAXADMIN'); await p.click('.lg-go'); await p.waitForTimeout(3000);
+await p.goto(REF); await p.waitForSelector('.lg-go');
+await p.selectOption('.lg-user', 'MAXADMIN'); await p.evaluate(() => document.querySelector('.lg-go').click()); await p.waitForTimeout(3000);
 const PAGES = [['web:print', 'Web.marisPrint(r)'], ['web:cf', 'Web.coldFusion(r)'], ['web:nogo', 'Web.nogo(r)'], ['web:train', 'Web.trainSummary(r)'],
   ['web:avail', 'Web.availability(r)'], ['web:wdms', 'Web.wdms(r)'], ['web:clean', 'Web.carCleaner(r, "CY")'], ['web:move', 'Web.carMove(r, "CY")']];
 for (const [key, call] of PAGES) {
   const s = await p.evaluate(async ([key, call]) => {
     const r = Menus.root(); [...WM.list].reverse().forEach(x => { if (x !== r) WM.close(x); });
-    new Function('r', call)(r); await new Promise(res => setTimeout(res, 1200));
+    new Function("r", call)(r); await new Promise(res => setTimeout(res, 2600));   // after the reference has spread the page to the page width
     const w = WM.list.at(-1);
     const P = ['display', 'flexDirection', 'flexWrap', 'justifyContent', 'alignItems', 'gap', 'gridTemplateColumns', 'padding', 'margin', 'borderTop', 'borderRight', 'borderBottom', 'borderLeft', 'borderRadius',
       'backgroundColor', 'backgroundImage', 'color', 'fontSize', 'fontWeight', 'fontFamily', 'fontStyle', 'textAlign', 'lineHeight', 'whiteSpace', 'verticalAlign', 'textDecorationLine', 'boxShadow', 'position', 'left', 'top', 'width', 'height', 'minWidth', 'overflow', 'borderCollapse', 'letterSpacing', 'textTransform'];

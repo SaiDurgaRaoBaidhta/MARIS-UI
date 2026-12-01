@@ -1,75 +1,60 @@
-/* The old screens this module replaces: old screen code -> its new page (found by features/screens/cleanPages.ts). */
+/* The old screens this module replaces: old screen code -> its new page (found by features/screens/cleanPages.ts). Each page
+ * draws the old screen's own layout (BoundScreen); a child window opens as its own page over the one that opened it. */
 import type { ReactNode } from "react";
-import { BatchReportPage } from "./BatchReportPage";
+import { BatchReportPage, LAYOUTS } from "./BatchReportPage";
 import { CarHoursPage } from "./CarHoursPage";
-import { CarInquiryPage } from "./CarInquiryPage";
-import { CarStatusHistoryPage } from "./CarStatusHistoryPage";
-import { ConsistLogPage } from "./ConsistLogPage";
-import { ConsistSymptomPage, StatusTrainPage } from "./ConsistTrackingPage";
-import { DailyStatusPage } from "./DailyStatusPage";
+import { CarInquiryPage, CarInquiryReportPage } from "./CarInquiryPage";
+import { CarStatusHistoryPage, CarStatusHistoryPrintPage } from "./CarStatusHistoryPage";
+import { ConsistLogListPage, ConsistLogPage } from "./ConsistLogPage";
+import { ConsistSymptomPage, ConsistSymptomViewPage, StatusTrainDetailPage, StatusTrainListPage, StatusTrainPage } from "./ConsistTrackingPage";
+import { DailyStatusPage, DailyStatusPage2, DailyStatusPage3, DailyStatusPrintPage } from "./DailyStatusPage";
 import { FleetReportPage } from "./FleetReportPage";
-import { HomeYardFleetPage } from "./HomeYardFleetPage";
-import { HomeYardStatusPage, YardStatusPage } from "./StatusReportPage";
+import { HomeYardFleetPage, HomeYardFleetPrintPage } from "./HomeYardFleetPage";
 import { CarStatusChangePage, ConsistOrientationPage, DncSheetPage, ScramPage } from "./MiscPages";
-import { RepeaterCarsPage } from "./RepeaterCarsPage";
-import { VehicleHistoryPage, VehicleStatusPage } from "./VehiclePages";
-
-/** old screen -> the batch reports it prints (the keys of /api/v1/vehicle-queries/batch-reports) */
-const BATCH: Record<string, string[]> = {
-  VHCP01I: ["cars-pulled"],
-  VHDP01I: ["trains-cleared-elsewhere"],
-  VHFO01I: ["fixed-consist-orientation"],
-  VHMC01I: ["clear-train-moves", "make-train-moves"],
-  VHMR01I: ["reason-used-by-shop"],
-  VHMR02I: ["shop-status-reason-50"],
-  VHMR03I: ["shop-status-reason-099"],
-  VHNG01I: ["no-go-cars-moved"],
-  VHOT01I: ["combined-trains"],
-  VHPS01I: ["pseudo-train-consists"],
-  VHRC03I: ["revenue-car-run-time"],
-  VHPT01I: ["yard-pseudo-trains"],
-  VHYTOTI: ["out-of-town-no-go"],
-};
+import { RepeaterCarsPage, RepeaterIncidentsPage } from "./RepeaterCarsPage";
+import { HomeYardStatusPage, StatusCarsPage, StatusNogoPage, StatusSummaryPage, StatusTypeSummaryPage, YardStatusPage } from "./StatusReportPage";
+import { VehicleHistoryPage, VehicleHistoryReportPage, VehicleStatusPage, VehicleStatusReportPage } from "./VehiclePages";
 
 export const CLEAN_SCREENS: Record<string, () => ReactNode> = {
-  ...Object.fromEntries(Object.entries(BATCH).map(([code, reports]) => [code, () => <BatchReportPage code={code} reports={reports} />])),
-  VHCSH1I: () => <CarStatusHistoryPage />,   // Car status history
-  VHCSH2I: () => <CarStatusHistoryPage />,   // its printer window (Print on the same page)
-  VHHF01I: () => <HomeYardFleetPage />,      // Home yard fleet summary
-  VHHF02I: () => <HomeYardFleetPage />,      // its printer window (Print on the same page)
-  VHCHR1I: () => <CarHoursPage />,           // Car hours report
-  VHFR01I: () => <FleetReportPage />,        // Fleet report
-  VHRC01I: () => <RepeaterCarsPage />,       // Repeater cars criteria
-  VHRC02I: () => <RepeaterCarsPage />,       // its incident list (on the same page)
-  VHYS01I: () => <HomeYardStatusPage />,     // Home yard status criteria
-  VHYS02I: () => <HomeYardStatusPage />,     // Base / Status report (on the same page)
-  VHYS03I: () => <HomeYardStatusPage />,     // NOGO report
-  VHYS04I: () => <HomeYardStatusPage />,     // Summary report
-  VHYS05I: () => <HomeYardStatusPage />,     // summary by car type
-  VHYS06I: () => <YardStatusPage />,         // Yard status criteria
-  VHYS07I: () => <YardStatusPage />,         // Base / Status report (on the same page)
-  VHYS08I: () => <YardStatusPage />,         // NOGO report
-  VHYS09I: () => <YardStatusPage />,         // Summary report
-  VHYS10I: () => <YardStatusPage />,         // summary by car type
-  VHSV01I: () => <VehicleStatusPage />,      // Vehicle status criteria
-  VHSV02I: () => <VehicleStatusPage />,      // its incident report (on the same page)
-  VHSV04I: () => <VehicleHistoryPage />,     // Vehicle history criteria
-  VHSV05I: () => <VehicleHistoryPage />,     // its history report (on the same page)
-  VHSV07I: () => <CarInquiryPage />,         // Car status / history inquiry (car)
-  VHSV06I: () => <CarInquiryPage />,         // its report (on the same page)
-  VHST05I: () => <StatusTrainPage />,        // Consist tracking: status train criteria
-  VHST02I: () => <StatusTrainPage />,        // its summary list
-  VHST04I: () => <StatusTrainPage />,        // its car details
-  VHST01I: () => <ConsistSymptomPage />,     // symptom criteria (from VHIE03I)
-  VHST03I: () => <ConsistSymptomPage />,     // its consist view
-  VHCO01I: () => <ConsistOrientationPage />, // Consist orientation report
-  VHDC01I: () => <DncSheetPage />,           // Reprint D & C sheet
-  VHSCM1I: () => <ScramPage />,              // SCRAM report
-  VHCHG1I: () => <CarStatusChangePage />,    // Change car status (update)
-  VHCL01I: () => <ConsistLogPage />,         // Consist log criteria
-  VHCL02I: () => <ConsistLogPage />,         // its consist list (on the same page)
-  VHDVS1I: () => <DailyStatusPage />,        // Daily vehicle status
-  VHDVS2I: () => <DailyStatusPage />,        // its 2nd page (on the same page)
-  VHDVS3I: () => <DailyStatusPage />,        // its 3rd page (on the same page)
-  VHDVS4I: () => <DailyStatusPage />,        // its printer window (Hard Copy on the same page)
+  // the batch print reports (VHCP01I, VHDP01I, VHFO01I, VHMC01I, VHMR01-03I, VHNG01I, VHOT01I, VHPS01I, VHRC03I, VHPT01I, VHYTOTI)
+  ...Object.fromEntries(Object.keys(LAYOUTS).map(code => [code, () => <BatchReportPage code={code} />])),
+  VHCSH1I: () => <CarStatusHistoryPage />,      // Car status history
+  VHCSH2I: () => <CarStatusHistoryPrintPage />, // its printer window
+  VHHF01I: () => <HomeYardFleetPage />,         // Home yard fleet summary
+  VHHF02I: () => <HomeYardFleetPrintPage />,    // its printer window
+  VHCHR1I: () => <CarHoursPage />,              // Car hours report
+  VHFR01I: () => <FleetReportPage />,           // Fleet report
+  VHRC01I: () => <RepeaterCarsPage />,          // Repeater cars criteria
+  VHRC02I: () => <RepeaterIncidentsPage />,     // its incident list
+  VHYS01I: () => <HomeYardStatusPage />,        // Home yard status criteria
+  VHYS02I: () => <StatusCarsPage family="home-yard-status" />,            // Base / Status report
+  VHYS03I: () => <StatusNogoPage family="home-yard-status" />,            // NOGO report
+  VHYS04I: () => <StatusSummaryPage family="home-yard-status" />,         // Summary report
+  VHYS05I: () => <StatusTypeSummaryPage family="home-yard-status" />,     // summary by car type
+  VHYS06I: () => <YardStatusPage />,            // Yard status criteria
+  VHYS07I: () => <StatusCarsPage family="yard-status" />,            // Base / Status report
+  VHYS08I: () => <StatusNogoPage family="yard-status" />,            // NOGO report
+  VHYS09I: () => <StatusSummaryPage family="yard-status" />,         // Summary report
+  VHYS10I: () => <StatusTypeSummaryPage family="yard-status" />,     // summary by car type
+  VHSV01I: () => <VehicleStatusPage />,         // Vehicle status criteria
+  VHSV02I: () => <VehicleStatusReportPage />,   // its report
+  VHSV04I: () => <VehicleHistoryPage />,        // Vehicle history criteria
+  VHSV05I: () => <VehicleHistoryReportPage />,  // its report
+  VHSV07I: () => <CarInquiryPage />,            // Car status / history inquiry (car)
+  VHSV06I: () => <CarInquiryReportPage />,      // its report
+  VHST05I: () => <StatusTrainPage />,           // Consist tracking: status train criteria
+  VHST02I: () => <StatusTrainListPage />,       // its summary list
+  VHST04I: () => <StatusTrainDetailPage />,     // its car details
+  VHST01I: () => <ConsistSymptomPage />,        // symptom criteria (from VHIE03I)
+  VHST03I: () => <ConsistSymptomViewPage />,    // its consist view
+  VHCO01I: () => <ConsistOrientationPage />,    // Consist orientation report
+  VHDC01I: () => <DncSheetPage />,              // Reprint D & C sheet
+  VHSCM1I: () => <ScramPage />,                 // SCRAM report
+  VHCHG1I: () => <CarStatusChangePage />,       // Change car status (update)
+  VHCL01I: () => <ConsistLogPage />,            // Consist log criteria
+  VHCL02I: () => <ConsistLogListPage />,        // its consist list
+  VHDVS1I: () => <DailyStatusPage />,           // Daily vehicle status
+  VHDVS2I: () => <DailyStatusPage2 />,          // its 2nd page
+  VHDVS3I: () => <DailyStatusPage3 />,          // its 3rd page
+  VHDVS4I: () => <DailyStatusPrintPage />,      // its printer window
 };

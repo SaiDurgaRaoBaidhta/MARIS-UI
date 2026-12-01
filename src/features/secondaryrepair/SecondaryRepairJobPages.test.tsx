@@ -1,99 +1,142 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { AppProvider } from "@/shared/lib/app-state";
 import { fakeMiddleware } from "@/test/fetch";
-import { CommentsPage, InDoorPage, JobSplitPage, LaborPage, RepairDetailPage } from "./SecondaryRepairJobPages";
+import { button, field, onScreen, renderScreen, rowsOf } from "@/test/screens";
+import { toIso } from "./SecondaryRepairJobPages";
 
-const LISTS = { workTypes: [{ code: "REPAIR", description: "REPAIR" }], repairAreas: [{ code: "R1", description: "ELECTRONICS" }], workType: "REPAIR" };
-const JOB = { job: "B00042", status: "OPN", car: "1101", dept: "", equipmentType: "", equipmentId: "", nextDoc: 2, repairArea: "R1",
-  subJobs: [{ doc: 1, repairArea: "R1", comment: "FIRST" }] };
-const ui = (n: React.ReactNode) => render(<AppProvider>{n}</AppProvider>);
+const csrf = { "GET /api/v1/auth/csrf": () => ({ status: 204 }) };
+const LISTS = { workTypes: [{ code: "REPAIR", description: "" }], repairAreas: [{ code: "R1", description: "ELECTRONICS" }], workType: "REPAIR" };
+const JOB = { job: "B00042", status: "OPN", car: "1101", dept: "", equipmentType: "", equipmentId: "", equipmentLocation: "", incident: "", printControlNo: "", sentFrom: "HY",
+  nextDoc: 2, repairArea: "R1", subJobs: [{ doc: 1, repairArea: "R1", comment: "FIRST" }] };
 
-describe("In the door (old VHSR01I) and job split (VHSR08I)", () => {
-  it("creates a job, then opens its job split and a sub job's comments", async () => {
-    const mw = fakeMiddleware({
-      "GET /api/v1/secondary-repair/in-door/options": () => ({ body: { ...LISTS, departments: ["A", "W"], equipmentIdDepartments: ["A", "D"] } }),
+describe("in the door (old VHSR01I) -> job split (VHSR08I) -> comments (VHSR02I)", () => {
+  it("creates a job, opens Job Split for it, creates a sub job, and opens a sub job's comments", async () => {
+    const mw = fakeMiddleware({ ...csrf,
+      "GET /api/v1/secondary-repair/in-door/options": () => ({ body: { ...LISTS, departments: ["A", "W"], equipmentIdDepartments: ["A"] } }),
       "POST /api/v1/secondary-repair/jobs": () => ({ body: { job: "B00042", message: "Job No B00042 has been created.", overThreshold: false } }),
       "GET /api/v1/secondary-repair/job-split/options": () => ({ body: LISTS }),
       "GET /api/v1/secondary-repair/job-split/B00042": () => ({ body: JOB }),
+      "GET /api/v1/secondary-repair/job-split/B00042/sub-jobs/1": () => ({ body: { job: "B00042", doc: 1, status: "OPN", workType: "REPAIR", repairArea: "R1", dateIn: "11-01-2026",
+        stockNo: "STK", serialNo: "", quantity: 1, comments: [{ number: 1, text: "FIRST COMMENT", date: "11-01-2026", time: "10:00:00", userGroup: "G" }] } }),
+      "POST /api/v1/secondary-repair/job-split/B00042/sub-jobs": () => ({ body: { doc: 2, message: "Sub job 2 created.", overThreshold: false,
+        job: { ...JOB, nextDoc: 3, subJobs: [...JOB.subJobs, { doc: 2, repairArea: "R1", comment: "SECOND" }] } } }),
       "GET /api/v1/secondary-repair/comments/kinds": () => ({ body: ["JOB", "REPAIR"] }),
       "GET /api/v1/secondary-repair/comments": () => ({ body: { job: "B00042", doc: 1, kind: "JOB", count: 0, comment: null } }) });
-    ui(<InDoorPage />);
-    await userEvent.type(await screen.findByLabelText("Car"), "1101");
-    await userEvent.selectOptions(screen.getByLabelText("Rep Area"), "R1");
-    await userEvent.type(screen.getByLabelText("Stock No"), "123456789");
-    await userEvent.click(screen.getByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Job No B00042 has been created.");
-    expect(mw.calls("/api/v1/secondary-repair/jobs")[0].body).toMatchObject({ car: "1101", repairArea: "R1", stockNo: "123456789", workType: "REPAIR", quantity: 1 });
-    await userEvent.click(screen.getByRole("button", { name: "Job Split" }));
-    const table = await screen.findByRole("table", { name: "Previous sub job actions" });
-    expect(screen.getByText("New sub job — doc 2")).toBeInTheDocument();
-    await userEvent.click(within(table).getByRole("button", { name: "Comments" }));
-    expect(await screen.findByText("No comments yet.")).toBeInTheDocument();
+    renderScreen("VHSR01I"); await onScreen("VHSR01I");
+    expect(button("Job Split")).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() => expect(field<HTMLSelectElement>("cmbReprArea").options.length).toBeGreaterThan(1));
+    await userEvent.selectOptions(field<HTMLSelectElement>("cmbReprArea"), "1");
+    await userEvent.clear(field("txtDateIn")); await userEvent.type(field("txtDateIn"), "11-14-2026");
+    await userEvent.type(field("txtCarNo"), "1101");
+    await userEvent.type(field("txtStockNo"), "stk");
+    await userEvent.click(button("Create"));
+    expect(await screen.findByText("Job No B00042 has been created.")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/secondary-repair/jobs")[0].body).toMatchObject({ workType: "REPAIR", repairArea: "R1", dateIn: "2026-11-14", car: "1101", stockNo: "STK", quantity: 1 });
+    await userEvent.click(button("Job Split"));
+    await onScreen("VHSR08I");
+    await waitFor(() => expect(rowsOf("cntPrevSubJobAction")[0]).toEqual(["1", "FIRST"]));
+    expect(field("txtDocNo")).toHaveValue("2");
+    expect(field("txtSentFrom")).toHaveValue("HY");
+    await userEvent.type(field("txtStockNo"), "stk2");
+    await userEvent.click(button("Create"));
+    expect(await screen.findByText("Sub job 2 created.")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/secondary-repair/job-split/B00042/sub-jobs")[0].body).toMatchObject({ workType: "REPAIR", repairArea: "R1", stockNo: "STK2", quantity: 1 });
+    await userEvent.click(screen.getByText("FIRST"));
+    await waitFor(() => expect(field("mleJobNarrative")).toHaveValue("FIRST COMMENT"));
+    await userEvent.click(button("Comments"));
+    await onScreen("VHSR02I");
+    await waitFor(() => expect(mw.calls("/api/v1/secondary-repair/comments").length).toBe(1));
     expect(Object.fromEntries(mw.calls("/api/v1/secondary-repair/comments")[0].query)).toEqual({ jobNo: "B00042", doc: "1", kind: "JOB" });
+    expect(field("txtJobNo")).toHaveValue("B00042");
+    await userEvent.click(button("Return"));
+    await onScreen("VHSR08I");
+    await waitFor(() => expect(rowsOf("cntPrevSubJobAction")[0]).toEqual(["1", "FIRST"]));
+    await userEvent.click(button("Return"));
   });
 
-  it("shows the old message of a refused sub job", async () => {
-    fakeMiddleware({ "GET /api/v1/secondary-repair/job-split/options": () => ({ body: LISTS }),
-      "GET /api/v1/secondary-repair/job-split/B00042": () => ({ body: JOB }),
-      "POST /api/v1/secondary-repair/job-split/B00042/sub-jobs": () => ({ status: 400, body: { detail: "Stock No required" } }) });
-    ui(<JobSplitPage jobNo="B00042" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Create" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Stock No required");
-  });
-});
-
-describe("Comments (old VHSR02I)", () => {
-  it("pages, changes and adds comments", async () => {
-    const mw = fakeMiddleware({
+  it("comments: Nxt shows the next comment, Update and Add send the old fields", async () => {
+    const mw = fakeMiddleware({ ...csrf,
       "GET /api/v1/secondary-repair/comments/kinds": () => ({ body: ["JOB", "REPAIR"] }),
       "GET /api/v1/secondary-repair/comments": () => ({ body: { job: "A1", doc: 1, kind: "REPAIR", count: 2, comment: { number: 1, text: "ONE", userGroup: "G", date: "", time: "" } } }),
       "GET /api/v1/secondary-repair/comments/2": () => ({ body: { number: 2, text: "TWO", userGroup: "G", date: "", time: "" } }),
       "POST /api/v1/secondary-repair/comments/2": () => ({ body: { message: "Job repr comment updated successfully" } }),
       "POST /api/v1/secondary-repair/comments": () => ({ body: { message: "Job repr comment added successfully.", comments: { job: "A1", doc: 1, kind: "REPAIR", count: 3,
         comment: { number: 3, text: "THREE", userGroup: "G", date: "", time: "" } } } }) });
-    ui(<CommentsPage jobNo="A1" subJobDocNo={1} jobIndicator="REPAIR" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Nxt" }));
-    expect(await screen.findByDisplayValue("TWO")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("updated successfully");
-    await userEvent.type(screen.getByLabelText("New comment"), "THREE");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(await screen.findByDisplayValue("THREE")).toBeInTheDocument();
+    renderScreen("VHSR02I"); await onScreen("VHSR02I");
+    await userEvent.type(field("txtJobNo"), "a1");
+    await userEvent.click(document.querySelectorAll<HTMLInputElement>('input[name="radio:rbtSel"]')[1]);
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(field("mleCurrentNarr")).toHaveValue("ONE"));
+    await userEvent.click(button("Nxt"));
+    await waitFor(() => expect(field("mleCurrentNarr")).toHaveValue("TWO"));
+    await userEvent.type(field("mleCurrentNarr"), "!");
+    await userEvent.click(button("Update"));
+    expect(await screen.findByText("Job repr comment updated successfully")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/secondary-repair/comments/2").find(c => c.method === "POST")?.body).toEqual({ jobNo: "A1", doc: 1, kind: "REPAIR", text: "TWO!" });
+    await userEvent.type(field("mleNewNarr"), "THREE");
+    await userEvent.click(button("Add"));
+    await waitFor(() => expect(field("mleCurrentNarr")).toHaveValue("THREE"));
     expect(mw.calls("/api/v1/secondary-repair/comments").find(c => c.method === "POST")?.body).toEqual({ jobNo: "A1", doc: 1, kind: "REPAIR", text: "THREE" });
   });
 });
 
-describe("Repair detail (old VHSR09I) and labor detail (VHSR03I)", () => {
-  it("adds repairs, goes on to the labor detail, adds labor and closes", async () => {
-    const labor = { job: "A1", doc: 1, status: "REP", dateIn: "2026-11-01", dateOut: "2026-11-10", labor: [], canClose: true, note: null, comments: [{ number: 1, text: "C", userGroup: "G", date: "", time: "" }] };
-    const mw = fakeMiddleware({
+describe("repair detail (old VHSR09I) -> labor detail (VHSR03I)", () => {
+  it("lists and adds repairs, opens Labor Detail, adds labor and closes the job", async () => {
+    const labor = { job: "A1", doc: 1, status: "REP", dateIn: "2026-11-01", dateOut: "2026-11-10", labor: [{ date: "11-02-2026", employee: "12345", hours: 2 }], canClose: true,
+      note: null, comments: [{ number: 1, text: "C", userGroup: "G", date: "", time: "" }] };
+    const mw = fakeMiddleware({ ...csrf,
       "GET /api/v1/secondary-repair/repair-detail": () => ({ body: { job: "A1", doc: 1, status: "REP", repairs: [] } }),
-      "POST /api/v1/secondary-repair/repair-detail": () => ({ body: { message: "Repair Details added.", detail: { job: "A1", doc: 1, status: "REP", repairs: [] } } }),
+      "POST /api/v1/secondary-repair/repair-detail": () => ({ body: { message: "Repair Details added.", detail: { job: "A1", doc: 1, status: "REP",
+        repairs: [{ stockNo: "444", serialNo: "", component: "", faultCode: "", quantity: 1 }] } } }),
       "GET /api/v1/secondary-repair/labor": () => ({ body: labor }),
+      "POST /api/v1/secondary-repair/labor": () => ({ body: { message: "Labor added.", details: labor } }),
       "POST /api/v1/secondary-repair/labor/close": () => ({ body: { message: "Job Closed." } }) });
-    ui(<RepairDetailPage />);
-    await userEvent.type(await screen.findByLabelText("Job No"), "a1");
-    await userEvent.click(screen.getByRole("button", { name: "List" }));
-    await userEvent.type(await screen.findByLabelText("stockNo 1"), "444");
-    await userEvent.click(screen.getByRole("button", { name: "Add Repair" }));
-    expect(await screen.findByRole("table", { name: "Labor details" })).toBeInTheDocument();
+    renderScreen("VHSR09I"); await onScreen("VHSR09I");
+    await userEvent.type(field("txtJobNo"), "a1");
+    await userEvent.type(field("txtDocNo"), "1");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(mw.calls("/api/v1/secondary-repair/repair-detail")).toHaveLength(1));
+    await userEvent.type(field("txtStockNo1"), "444");
+    await userEvent.type(field("txtQty"), "1");
+    await userEvent.click(button("Add Repair"));
+    await waitFor(() => expect(rowsOf("DETAILS")[0]?.[0]).toBe("444"));
     expect(mw.calls("/api/v1/secondary-repair/repair-detail").find(c => c.method === "POST")?.body).toMatchObject({ jobNo: "A1", doc: 1, noRepair: false,
       lines: [{ stockNo: "444", quantity: 1 }] });
-    await userEvent.click(screen.getByRole("button", { name: "Close Job" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Job Closed.");
+    await userEvent.click(button("Labor Detail"));
+    await onScreen("VHSR03I");
+    await waitFor(() => expect(rowsOf("cntLaborDetails")[0]).toEqual(["11-02-2026", "12345", "2"]));
+    expect(field("mleJobReprNarr")).toHaveValue("C");
+    await userEvent.type(field("txtWorkDate"), "11-03-26");
+    await userEvent.type(field("txtEmplNo"), "12345");
+    await userEvent.type(field("txtLaborHrs"), "1.5");
+    await userEvent.click(button("Add Labor"));
+    expect(await screen.findByText("Labor added.")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/secondary-repair/labor").find(c => c.method === "POST")?.body).toMatchObject({ jobNo: "A1", doc: 1,
+      lines: [{ date: "2026-11-03", employee: "12345", hours: 1.5 }] });
+    await userEvent.click(button("Close Job"));
+    expect(await screen.findByText("Job Closed.")).toBeInTheDocument();
+    await userEvent.click(button("Return"));
+    await onScreen("VHSR09I");
+    await userEvent.click(button("Return"));
   });
 
-  it("shows the old line messages of refused labor", async () => {
-    fakeMiddleware({ "GET /api/v1/secondary-repair/labor": () => ({ body: { job: "A1", doc: 1, status: "REP", dateIn: "", dateOut: "", labor: [], canClose: false,
-        note: "Repair Details required to Close this job.", comments: [] } }),
-      "POST /api/v1/secondary-repair/labor": () => ({ status: 400, body: { detail: "Line: 01 - Empl No required" } }) });
-    ui(<LaborPage jobNo="A1" subJobDocNo={1} />);
+  it("labor keeps Comments off until a sub job is listed and shows the old note", async () => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/secondary-repair/labor": () => ({ body: { job: "A1", doc: 1, status: "REP", dateIn: "", dateOut: "", labor: [], canClose: false,
+      note: "Repair Details required to Close this job.", comments: [] } }) });
+    renderScreen("VHSR03I"); await onScreen("VHSR03I");
+    expect(button("Comments")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.type(field("txtJobNo"), "a1");
+    await userEvent.type(field("txtDocNo"), "1");
+    await userEvent.click(button("List"));
     expect(await screen.findByText("Repair Details required to Close this job.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close Job" })).toBeDisabled();
-    await userEvent.type(screen.getByLabelText("Hours 1"), "2");
-    await userEvent.click(screen.getByRole("button", { name: "Add Labor" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Line: 01 - Empl No required");
+    expect(button("Comments")).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("reads the old screens' dates", () => {
+    expect(toIso("11-03-2026")).toBe("2026-11-03");
+    expect(toIso("11032026")).toBe("2026-11-03");
+    expect(toIso("11/03/26")).toBe("2026-11-03");
+    expect(toIso("2026-11-03")).toBe("2026-11-03");
   });
 });

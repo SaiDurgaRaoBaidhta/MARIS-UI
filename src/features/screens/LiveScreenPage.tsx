@@ -1,14 +1,13 @@
 /* A MARIS screen running live: the middleware's screen engine runs the old screen's own logic and calls the MARIS
  * backend; this page draws the screen's layout with the widget state it gets back and sends what the user does. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useElementWidth } from "@/shared/hooks/useElementWidth";
-import { useWindowHeight } from "@/shared/hooks/useWindowHeight";
 import { useApp } from "@/shared/lib/app-state";
 import { fillTokens } from "@/shared/lib/tokens";
 import { PageHead } from "@/shared/ui/PageHead";
 import { fetchScreen } from "./api";
 import { answerDialog, openLive, sendEvent, type Change, type LiveState } from "./live";
 import { KNOWN, layoutKey } from "./registry";
+import { ScreenFrame } from "./ScreenFrame";
 import { ScreenRenderer, initialValues, type FieldValues } from "./ScreenRenderer";
 import { splitTitle } from "./ScreenPage";
 import type { ScreenDef } from "./types";
@@ -27,8 +26,6 @@ export function LiveScreenPage({ screen, label }: { screen: string; label: strin
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [userZoom, setUserZoom] = useState(1);
-  const [box, avail] = useElementWidth();
-  const winH = useWindowHeight();
   const sent = useRef<FieldValues>({});
   const queue = useRef(Promise.resolve());
 
@@ -98,15 +95,12 @@ export function LiveScreenPage({ screen, label }: { screen: string; label: strin
     run(() => sendEvent(top.id, ch, widget, event, value));
   };
 
-  if (err) return <><PageHead title={label} /><p className="m-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" role="alert">{err}</p></>;
-  if (!live || !def || !top) return <><PageHead title={label} /><p className="p-8 text-slate-500" role="status">{busy ? "Opening the screen in MARIS…" : "Loading…"}</p></>;
+  if (err) return <><PageHead title={label} /><p className="wv-note" role="alert">{err}</p></>;
+  if (!live || !def || !top) return <><PageHead title={label} />{busy && <p className="wv-note" role="status">Opening the screen in MARIS…</p>}</>;
 
   const [code, name] = splitTitle(top.title || def.title);
-  const byWidth = Math.min(1.15, Math.max(.4, (avail - 4) / def.cw));
-  const byHeight = (winH - 64 - 92 - 40 - 28) / def.ch;
-  const fit = byHeight < byWidth && byHeight >= byWidth * .8 ? Math.max(.4, byHeight) : byWidth;
-  const zoom = fit * userZoom;
   const calls = live.calls || [];
+  const debug = (() => { try { return localStorage.getItem("maris.debug") === "1"; } catch { return false; } })();
 
   return (
     <>
@@ -116,28 +110,24 @@ export function LiveScreenPage({ screen, label }: { screen: string; label: strin
           {live.windows.map((w, i) => <span key={w.id} className={i === live.windows.length - 1 ? "font-semibold text-navy dark:text-ink-dark" : ""}>{i > 0 && " › "}{w.screen}</span>)}
           <button type="button" className="ml-auto h-8 rounded-lg border border-slate-300 px-3 font-semibold dark:border-line-dark" onClick={() => act("@window", "close")}>Close window</button>
         </nav>)}
-      <div ref={box} className="animate-wv-in relative overflow-x-auto px-2 pb-2">
-        <div data-screen data-live={top.screen} className="relative mx-auto leading-[normal] tracking-[-0.005em]" style={{ width: def.cw, height: def.ch, zoom }}>
-          <ScreenRenderer def={def} fill={fill} values={values} setValue={(id, v) => setValues(s => ({ ...s, [id]: v }))}
-            onPress={n => n && act(n, "clicked")} selected={{}} onSelectRow={() => {}}
-            live={top.widgets} onSelect={(w, i) => act(w, "select", i)} onCommit={() => act()} />
-        </div>
-        {busy && <div className="pointer-events-none absolute inset-0 grid animate-wait place-items-center bg-white/30 dark:bg-black/25" role="status" aria-live="polite">
-          <span className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-navy shadow dark:bg-panel-dark dark:text-ink-dark">Waiting for MARIS…</span></div>}
-      </div>
-      {calls.length > 0 && (
+      <ScreenFrame def={def} userZoom={userZoom} live={top.screen}
+        overlay={busy && <div className="wv-busy" role="status" aria-live="polite"><span>Waiting for MARIS…</span></div>}>
+        <ScreenRenderer def={def} fill={fill} values={values} setValue={(id, v) => setValues(s => ({ ...s, [id]: v }))}
+          onPress={n => n && act(n, "clicked")} selected={{}} onSelectRow={() => {}}
+          live={top.widgets} onSelect={(w, i) => act(w, "select", i)} onCommit={() => act()} />
+      </ScreenFrame>
+      {debug && calls.length > 0 && (
         <p className="mx-2 mb-4 text-[12px] text-slate-500" aria-label="MARIS backend calls">
           MARIS calls: {calls.map((c, i) => <span key={i} className={c.errorCode !== "00000000" ? "text-red-600" : ""}>{i > 0 && ", "}{c.program}{c.ms !== undefined ? ` (${c.ms} ms)` : ""}{c.errorCode !== "00000000" ? ` – ${c.errorCode}` : ""}</span>)}
         </p>)}
       {live.dialog && (
-        <div className="fixed inset-0 z-[9500] grid place-items-center bg-slate-900/40 p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="live-dlg-t" className="w-[460px] max-w-full rounded-2xl bg-white p-5 shadow-2xl dark:bg-panel-dark">
-            <h2 id="live-dlg-t" className="mb-2 font-bold text-navy dark:text-ink-dark">{live.dialog.title || "MARIS"}</h2>
-            <p className="mb-4 whitespace-pre-wrap text-slate-700 dark:text-[#c9d6e4]">{live.dialog.message}</p>
-            <div className="flex justify-end gap-2">
+        <div className="ask-veil">
+          <div className="ask-box" role="alertdialog" aria-modal="true" aria-labelledby="live-dlg-t">
+            <div className="ask-t" id="live-dlg-t">{live.dialog.title || "Information Message"}</div>
+            <div className="ask-m">{live.dialog.message}</div>
+            <div className="ask-b">
               {live.dialog.buttons.map((b, i) => (
-                <button key={b} type="button" autoFocus={i === 0} className={`h-9 rounded-lg px-4 font-semibold ${i === 0 ? "bg-bart-600 text-white" : "border border-slate-300 dark:border-line-dark"}`}
-                  onClick={() => run(() => answerDialog(live.dialog!.id, b))}>{b}</button>))}
+                <button key={b} className="btn" autoFocus={i === 0} onClick={() => run(() => answerDialog(live.dialog!.id, b))}>{b}</button>))}
             </div>
           </div>
         </div>)}

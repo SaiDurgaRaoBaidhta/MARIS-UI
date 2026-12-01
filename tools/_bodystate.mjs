@@ -1,0 +1,14 @@
+import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
+const b = await chromium.launch({ channel: 'chrome' });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+p.on('dialog', d => d.dismiss());
+const st = n => p.evaluate(n => { const h = document.documentElement, B = document.body; return n + ': html.class=' + h.className + ' html.data=' + JSON.stringify({ ...h.dataset }) + ' body.class=' + B.className + ' body.data=' + JSON.stringify({ ...B.dataset }) + ' desk=' + JSON.stringify(getComputedStyle(document.querySelector('#desk')).padding) + ' side.w=' + (document.querySelector('#wv-side') || {}).offsetWidth; }, n).then(console.log);
+await p.goto(REF); await p.waitForSelector('.lg-go'); await p.waitForTimeout(1500); await st('login');
+await p.selectOption('.lg-user', 'MAXADMIN'); await p.click('.lg-go');
+await p.waitForFunction(() => document.querySelectorAll('.sd-sec').length > 0); await p.waitForTimeout(2000); await st('home');
+await p.evaluate(() => document.querySelectorAll('.sd-sec')[0].querySelector('.sd-row').click()); await p.waitForTimeout(800); await st('menu');
+await p.evaluate(() => { const r = Menus.root(); [...WM.list].reverse().forEach(x => { if (x !== r) WM.close(x); }); EglScreens.open(r, 'VHCCS04I'); }); await p.waitForTimeout(1500); await st('screen');
+console.log(await p.evaluate(() => { const f = [...document.querySelectorAll('.frame')].find(f => !f.classList.contains('nav-hidden')); const cs = getComputedStyle(f); const w = f.querySelector('.win'); return 'frame pos=' + cs.position + ' rect=' + JSON.stringify(f.getBoundingClientRect()) + ' win=' + w.className + ' winrect=' + JSON.stringify(w.getBoundingClientRect()) + ' cv=' + JSON.stringify(f.querySelector('.canvas').getBoundingClientRect()) + ' head=' + JSON.stringify(document.querySelector('#wv-head').getBoundingClientRect()); }));
+await p.evaluate(() => Web.inventory(Menus.root(), 'CY')); await p.waitForTimeout(1500); await st('web:inv');
+await b.close();

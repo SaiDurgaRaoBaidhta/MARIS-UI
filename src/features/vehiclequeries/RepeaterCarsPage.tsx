@@ -1,74 +1,73 @@
-/* Repeater cars (old VHRC01I criteria and its incident list VHRC02I). */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
+/* Repeater cars (old VHRC01I criteria and its incident list VHRC02I), drawn as the old screens. VHRC01IS-INIT (VHYS01A)
+ * fills the home yards and VHRC01IS-INIT-X (WS70A01) the printers (/repeater-cars/options); Display checks the car
+ * (VHCI01B) and opens VHRC02I, whose VHRC02IS-RET-DATA (VHRC02A) lists the incidents (/repeater-cars); Hard Copy (VHRC011)
+ * is on once a printer is picked. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { printRepeaterCars, repeaterCars, repeaterOptions, type RepeaterIncidents, type RepeaterOptions } from "./api";
+import { at, keeper, pick, printerRows, text } from "./bound";
+import { toMdy } from "./dates";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const HEAD = ["Car", "Loc", "Status", "Incd No", "Incd Date", "Incd Time", "Hrs Bet Incds", "Hrs From Last Incd", "Symp"];
+const kept = keeper<{ yard: string; car: string }>();
 
 export function RepeaterCarsPage() {
   const app = useApp();
-  const [options, setOptions] = useState<RepeaterOptions | null>(null);
-  const [yard, setYard] = useState("");
-  const [car, setCar] = useState("");
-  const [printer, setPrinter] = useState("");
-  const [result, setResult] = useState<RepeaterIncidents | null>(null);
-  const [error, setError] = useState("");
+  const [o, setO] = useState<RepeaterOptions | null>(null);
+  const [yard, setYard] = useState(() => kept.take()?.yard ?? "");
+  const [car, setCar] = useState(() => kept.take()?.car ?? "");
+  const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { kept.save({ yard, car }); }, [yard, car]);
+  useEffect(() => {
+    const back = !!kept.take(); kept.settled();
+    repeaterOptions().then(x => { setO(x); if (!back) setYard(x.homeYard); }).catch(e => app.toast(text(e), "err"));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { repeaterOptions().then(o => { setOptions(o); setYard(o.homeYard); }).catch(e => setError(message(e))); }, []);
-
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true); setError("");
-    try { await f(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  const display = () => run(async () => { setResult(null); setResult(await repeaterCars(yard, car.trim())); });
-  const print = () => run(async () => app.toast((await printRepeaterCars(yard, car.trim(), printer)).message, "ok"));
-  const clear = () => { setYard(options?.homeYard ?? ""); setCar(""); setPrinter(""); setResult(null); setError(""); };
-
-  if (!options) return <><PageHead title="Repeater Cars" code="VHRC01I" />
-    {error ? <p role="alert" className="m-2 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p> : <p role="status" className="p-8 text-slate-500">Loading…</p>}</>;
+  const yards = o?.homeYards ?? [];
+  const printers = o?.printers ?? [];
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const display = () => run(async () => {
+    const r = await repeaterCars(yard, car.trim());
+    kept.leave();
+    app.open({ kind: "screen", key: "egl:VHRC02I", label: "Repeater Car Summary Report", params: { result: r, yard, car: car.trim() } });
+  });
+  const print = () => run(async () => {
+    const p = printers[sel - 1]; if (!p) return;
+    const m = await printRepeaterCars(yard, car.trim(), p.vtam);
+    setSel(0);
+    await app.info(m.message || "The report has been submitted. Please go to your local printer to pick up your report.", "Information Message");
+  });
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    ddlHomeYard: { items: yards, selected: [at(yards, yard)] },
+    txtCarNo: { value: car },
+    cntPrinterdet: { rows: printerRows(printers), selected: [sel] },
+    pbtHardcopy: { enabled: sel > 0 && !busy },
+  }), [yards, yard, car, printers, sel, busy]);
   return (
-    <>
-      <PageHead title="Repeater Cars" code="VHRC01I" />
-      <section aria-label="Criteria" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Home Yard
-            <select className={field} value={yard} onChange={e => setYard(e.target.value)}>
-              {options.homeYards.map(y => <option key={y} value={y}>{y}</option>)}
-            </select>
-          </label>
-          <label className={label}>Cars<input className={`${field} w-24`} value={car} maxLength={4} onChange={e => setCar(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={display}>Display</button>
-          <label className={label}>Printer
-            <select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-              <option value="">Choose a printer for Hard Copy</option>
-              {options.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}
-            </select>
-          </label>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !printer} onClick={print}>Hard Copy</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={clear}>Clear</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-      </section>
-      {result && (
-        <section className="mx-2 mb-6">
-          <p className="mb-2 text-sm text-slate-600 dark:text-[#c9d6e4]">Home Yard {result.homeYard} · Car(s) {result.car || "all"} · Total incidents: {result.total}{result.footer ? ` ${result.footer}` : ""}</p>
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-            <table aria-label="Incidents" className="w-full border-collapse text-[13px]">
-              <thead><tr>{HEAD.map(h => <th key={h} className="whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]">{h}</th>)}</tr></thead>
-              <tbody>{result.incidents.map((r, i) => (
-                <tr key={i} className="even:bg-slate-50 dark:even:bg-[#0f2032]">
-                  {[r.car, r.location, r.status, r.incident, r.date, r.time, r.hoursBetween, r.hoursFromLast, r.symptom].map((v, j) => <td key={j} className="whitespace-pre px-2 py-1">{v}</td>)}
-                </tr>))}
-              </tbody>
-            </table>
-          </div>
-        </section>)}
-    </>
+    <BoundScreen code="VHRC01I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "txtCarNo") setCar(String(v)); }}
+      onSelect={(w, i) => { if (w === "ddlHomeYard") setYard(pick(yards, i)); if (w === "cntPrinterdet") setSel(i); }}
+      onPress={w => {
+        if (w === "pbtDisplay") return void display();
+        if (w === "pbtHardcopy") return void print();
+        if (w === "pbtClear") { setCar(""); setYard(o?.homeYard ?? "ALL"); setSel(0); return; }
+        if (w === "pbtMainmenu") return app.back();
+      }} />
   );
+}
+
+/** VHRC02I – the repeater cars' incidents for the home yard and car(s) of VHRC01I */
+export function RepeaterIncidentsPage() {
+  const app = useApp();
+  const { result, yard = "", car = "" } = usePageParams<{ result?: RepeaterIncidents; yard: string; car: string }>();
+  const [r, setR] = useState<RepeaterIncidents | null>(result ?? null);
+  useEffect(() => { if (!result && (yard || car)) repeaterCars(yard, car).then(setR).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    txtCarno: { value: r?.car ?? car }, txtHomeYard: { value: r?.homeYard ?? yard }, txtTotalincd: { value: r ? String(r.total) : "" },
+    cntIncdreprdet: { rows: (r?.incidents ?? []).map(i => [i.car, i.location, i.status, i.incident, toMdy(i.date), i.time, String(i.hoursBetween), String(i.hoursFromLast), i.symptom]),
+      selected: [0] },
+    lblFooter: { visible: !!r?.footer },
+  }), [r, car, yard]);
+  return <BoundScreen code="VHRC02I" widgets={widgets} onPress={w => { if (w === "pbtReturn") app.back(); }} />;
 }

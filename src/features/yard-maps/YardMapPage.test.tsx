@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProvider, useApp } from "@/shared/lib/app-state";
 import { fakeMiddleware } from "@/test/fetch";
 import { YardMapPage } from "./YardMapPage";
@@ -22,6 +22,8 @@ const routes = {
 function Top() { const app = useApp(); const p = app.stack[app.stack.length - 1]; return <output data-testid="top">{p.kind === "screen" ? p.key : p.kind}</output>; }
 
 describe("yard / shop maps in React (old viewer's drawing, MARIS cars)", () => {
+  // a map opens in the view the user last chose (3D by default, as the reference): these tests start from 2D
+  beforeEach(() => { try { window.localStorage.setItem("maris.mv.map3d", "2d"); } catch { /* no storage */ } });
   it("draws the Hayward yard with each car's old map text in its box, and lists the cars no box can show", async () => {
     fakeMiddleware(routes);
     render(<AppProvider><YardMapPage map={{ yard: "HY", shop: false }} navWidth={0} /></AppProvider>);
@@ -42,6 +44,31 @@ describe("yard / shop maps in React (old viewer's drawing, MARIS cars)", () => {
     render(<AppProvider><YardMapPage map={{ yard: "HY", shop: true }} navWidth={0} /></AppProvider>);
     const map = await screen.findByTestId("yard-map");
     await waitFor(() => expect(map.querySelector('.cell[data-track="S1"][data-idx="0"]')).toHaveTextContent("3142}"));
+  });
+
+  it.each([["2D", "2d"], ["3D", "3d"]])("Print on the shop map (%s) opens the browser's printer with the map drawing, and opens no other screen", async (_, view) => {
+    window.localStorage.setItem("maris.mv.map3d", view);
+    fakeMiddleware(routes);
+    let copy: HTMLElement | null = null, page = "";
+    const print = vi.spyOn(window, "print").mockImplementation(() => {
+      copy = document.getElementById("print-root"); page = document.getElementById("print-page")?.textContent || "";
+      expect(document.body).toHaveClass("printing");
+    });
+    render(<AppProvider><YardMapPage map={{ yard: "HY", shop: true }} navWidth={0} /><Top /></AppProvider>);
+    await screen.findByTestId("yard-map");
+    if (view === "2d") await waitFor(() => expect(document.querySelector('.cell[data-track="S1"]')).toBeTruthy());
+    else await screen.findByTestId("map3d");
+    await waitFor(() => expect(document.querySelector(".mv-hd .mv-acts")).toBeTruthy());
+    await userEvent.click(within(document.querySelector(".mv-hd .mv-acts") as HTMLElement).getByRole("button", { name: "Print" }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(copy!.querySelector(".pr-head")).toHaveTextContent(/MARIS · VHYT04I - .*Printed/);
+    expect(copy!.querySelector('.pr-screen .canvas .cell[data-track="S1"]')).toHaveTextContent("3142}");
+    expect(page).toMatch(/@page \{ size: (landscape|portrait); margin: 12mm; \}/);
+    window.dispatchEvent(new Event("afterprint"));
+    expect(document.getElementById("print-root")).toBeNull();
+    expect(document.body).not.toHaveClass("printing");
+    expect(screen.getByTestId("top")).toHaveTextContent("home");
+    print.mockRestore();
   });
 
   it("switches to 3D and back, and leaves full screen for the page layout", async () => {

@@ -1,9 +1,10 @@
 import { chromium } from 'playwright-core';
+import { REF } from './_ref.mjs';
 import fs from 'fs';
 const OUT = process.argv[2];
 const b = await chromium.launch({ channel: 'chrome' });
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-await p.goto(new URL('../../maris-2-v4.html', import.meta.url).href); await p.waitForSelector('.lg-go');
+await p.goto(REF); await p.waitForSelector('.lg-go');
 const d = await p.evaluate(() => {
   const fleet = {}; MAP_YARDS.forEach(c => { fleet[c] = yardTracks(c); });
   return { YARDS, MAP_YARDS, USER_GROUPS, fleet, MAPS, SHOPS, logo: document.querySelector('.bart-logo').src };

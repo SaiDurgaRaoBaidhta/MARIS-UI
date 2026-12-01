@@ -1,0 +1,88 @@
+/* The window a screen sits in, as the reference has it on a page (#desk > .frame > .win > .canvas), so the reference CSS
+ * draws it exactly. The reference sizes each window with several layout passes after it is drawn; tools/capture-css.mjs
+ * records the result (zoom, the window's and the canvas's inline style, the page width it was laid out for) in
+ * public/data/frames.json, and this frame takes it over, scaled to the page width the user has now. */
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { ScreenDef } from "./types";
+
+export type FrameInfo = { key: string; zoom: number; win: string; cv: string; cls: string; deskW: number; winW: number };
+let frames: Promise<Record<string, FrameInfo>> | null = null;
+const loadFrames = (): Promise<Record<string, FrameInfo>> => frames ??= fetch("/data/frames.json")
+  .then(r => (r.ok ? r.json() : {}) as Promise<Record<string, FrameInfo>>).catch(() => ({}));
+
+/** "width: 1210px; position: relative; zoom: 1.12" -> { width: "1210px", position: "relative" } (zoom is worked out here) */
+function parseStyle(s: string): CSSProperties {
+  const o: Record<string, string> = {};
+  for (const d of s.split(";")) {
+    const i = d.indexOf(":"); if (i < 0) continue;
+    const k = d.slice(0, i).trim(), v = d.slice(i + 1).trim(); if (!k || k === "zoom") continue;
+    o[k.startsWith("--") ? k : k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+  }
+  return o as CSSProperties;
+}
+
+/** the page area's width (#desk), kept up to date */
+function useDeskWidth() {
+  const [w, setW] = useState(() => document.getElementById("desk")?.clientWidth || 0);
+  useEffect(() => {
+    const d = document.getElementById("desk"); if (!d) return;
+    const ro = new ResizeObserver(() => setW(d.clientWidth)); ro.observe(d); return () => ro.disconnect();
+  }, []);
+  return w;
+}
+
+/** The reference's cardFit: the screen's contents (its fields, buttons and words, not the boxes that only frame them) sit with
+ *  an even margin left and right inside the card; wider than the card, they start 8px in and the rest scrolls sideways.
+ *  It moves the canvas's children with `translate`, measured on the screen as drawn (so it follows real data and zoom). */
+function cardFit(win: HTMLElement, cv: HTMLElement) {
+  const kids = [...cv.children] as HTMLElement[];
+  kids.forEach(k => { k.style.translate = ""; });
+  const cr = cv.getBoundingClientRect(); let l = 1e9, r = -1e9;
+  cv.querySelectorAll<HTMLElement>("input, select, textarea, button, .btn, span, div, label, td, th").forEach(e => {
+    const q = e.getBoundingClientRect(); if (q.width < 2 || q.height < 2) return;
+    if (!/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.tagName) && !e.classList.contains("btn") && ![...e.childNodes].some(x => x.nodeType === 3 && x.textContent?.trim())) return;
+    const cs = getComputedStyle(e); if ((cs.visibility === "hidden" && !cs.getPropertyValue("--live-hidden")) || cs.display === "none") return;   // a widget the page hides still counts
+    l = Math.min(l, q.left); r = Math.max(r, q.right);
+  });
+  if (!(r > l)) return;
+  const dkE = document.getElementById("desk") || document.body, dk = dkE.getBoundingClientRect(), pad = parseFloat(getComputedStyle(dkE).paddingLeft) || 24;
+  const k = cr.width / (cv.offsetWidth || 1) || 1, VL = Math.max(0, (dk.left + pad - cr.left) / k), VR = Math.min(cv.clientWidth, (dk.right - pad - cr.left) / k);
+  const L = (l - cr.left) / k - VL, R = (r - cr.left) / k - VL, inner = VR - VL;
+  if (R - L <= inner - 4) { const dx = Math.round((inner - (R - L)) / 2 - L); if (Math.abs(dx) > 2) kids.forEach(c => { c.style.translate = dx + "px 0"; }); cv.style.overflowX = "hidden"; }
+  else { const dx = Math.round(8 - L); if (dx) kids.forEach(c => { c.style.translate = dx + "px 0"; }); cv.style.overflowX = "auto"; }
+  void win;
+}
+
+export function ScreenFrame({ def, userZoom = 1, children, overlay, live }: { def: ScreenDef; userZoom?: number; children: ReactNode; overlay?: ReactNode; live?: string }) {
+  const [info, setInfo] = useState<FrameInfo | null | undefined>(undefined);
+  useEffect(() => { let on = true; loadFrames().then(f => { if (on) setInfo(f[def.key] || null); }); return () => { on = false; }; }, [def.key]);
+  const deskW = useDeskWidth();
+  const winRef = useRef<HTMLDivElement>(null), cvRef = useRef<HTMLDivElement>(null);
+  const fit = !/\b(map|maximized)\b/.test(info?.cls || def.cls || "") && !/signon/i.test(def.key);
+  useLayoutEffect(() => {
+    const win = winRef.current, cv = cvRef.current; if (!fit || !win || !cv) return;
+    cardFit(win, cv);
+    // the contents change (data arrives, a window of the page opens): fit again, once things settle
+    let t = 0; const later = () => { clearTimeout(t); t = window.setTimeout(() => cardFit(win, cv), 80); };
+    const mo = new MutationObserver(later); mo.observe(cv, { childList: true, subtree: true, characterData: true });
+    return () => { mo.disconnect(); clearTimeout(t); };
+  });
+  if (info === undefined) return null;
+  const cls = (info?.cls || def.cls || "win").replace(/\b(inactive|minimized|maximized)\b/g, "").replace(/\s+/g, " ").trim();
+  // the reference's zoom at the page width it was captured with; a narrower or wider page scales it the same way
+  const avail = deskW - 48;
+  const base = info ? info.zoom * (info.deskW && deskW ? Math.min(1.3, deskW / info.deskW) : 1) : Math.min(1.15, Math.max(.4, avail / (def.cw + 2)));
+  const zoom = Math.max(.1, base * userZoom);   // very wide screens (VHYT11I, 6992px) are drawn as small as the reference draws them
+  const winStyle: CSSProperties = { ...(info ? parseStyle(info.win) : { width: def.cw + 2 }), zoom };
+  const cvStyle: CSSProperties = info ? parseStyle(info.cv) : { width: def.cw, height: def.ch };
+  return (
+    <div className="frame" data-screen={def.key} data-live={live}>
+      <div ref={winRef} className={/\bwin\b/.test(cls) ? cls : "win " + cls} style={winStyle}>
+        <div className="titlebar"><span className="ttl">{def.title}</span>{def.ver && <span className="ver">{def.ver}</span>}</div>
+        <div ref={cvRef} className="canvas" style={cvStyle}>{children}</div>
+        <div className="bottombar" style={{ height: 16 }} />
+      </div>
+      {overlay}
+    </div>
+  );
+}

@@ -1,119 +1,124 @@
-/* Vehicle tracking change incident (old VHCI02I): list a car's incidents for an action, mark them, and apply the action. */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
+/* Vehicle tracking change incident (old VHCI02I), drawn as the old screen (BoundScreen, widgets bound by their EGL names as
+ * VHCI02IConnections bound them): pick an action (rbtActions), list a car's incidents for it (pbtList), mark them in the
+ * Change column and apply the action (pbtUpdate). The old table's Change column was typed into; the frame's tables are not
+ * editable, so the selected row's Change value is typed in a small field under the screen. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { applyChange, listIncidents, trackingChangeOptions, type Listing, type TrackingChangeOptions } from "./trackingChangeListApi";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 
-/** the parent's params: from the screen key of the page in front ("egl:VHCI02I?carNo=...") or the address bar */
-function useParams(): URLSearchParams {
+/** the screen key's query (a link may carry ?carNo=…) */
+function useKeyQuery(): URLSearchParams {
   const app = useApp();
   const top = app.stack[app.stack.length - 1];
   const key = top && top.kind === "screen" ? top.key : "";
-  return new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : window.location.search.replace(/^\?/, ""));
+  return new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : "");
 }
 
 type Form = { date: string; time: string; narrative: string; pmLocation: string; pmTeam: string };
 
+/* what the page shows, kept while a child screen is open over it */
+type Kept = { action: number; status: string; car: string; list: Listing | null; marks: Record<string, string>; sel: number; f: Form | null; child: boolean };
+const START: Kept = { action: 1, status: "", car: "", list: null, marks: {}, sel: 0, f: null, child: false };
+let kept: Kept = { ...START };
+/** a fresh opening starts empty; coming back from a child screen shows what was there */
+const restored = () => { if (!kept.child) kept = { ...START }; kept.child = false; return { ...kept }; };
+
+/** VHCI02I – Vehicle Tracking Change Incident */
 export function TrackingChangePage() {
   const app = useApp();
-  const params = useParams();
+  const params = usePageParams<{ carNo: string }>();
+  const q = useKeyQuery();
+  const [k] = useState(restored);
   const [o, setO] = useState<TrackingChangeOptions | null>(null);
-  const [action, setAction] = useState(1);
-  const [status, setStatus] = useState("");
-  const [car, setCar] = useState(params.get("carNo") ?? "");
-  const [list, setList] = useState<Listing | null>(null);
-  const [marks, setMarks] = useState<Record<string, string>>({});
-  const [selected, setSelected] = useState("");
-  const [f, setF] = useState<Form>({ date: "", time: "", narrative: "", pmLocation: "", pmTeam: "" });
-  const [msg, setMsg] = useState("");
+  const [action, setAction] = useState(k.action);
+  const [status, setStatus] = useState(k.status);
+  const [car, setCar] = useState(params.carNo ?? q.get("carNo") ?? k.car);
+  const [list, setList] = useState<Listing | null>(k.list);
+  const [marks, setMarks] = useState<Record<string, string>>(k.marks);
+  const [sel, setSel] = useState(k.sel);
+  const [f, setF] = useState<Form>(k.f ?? { date: "", time: "", narrative: "", pmLocation: "", pmTeam: "" });
   const [busy, setBusy] = useState(false);
+  useEffect(() => { Object.assign(kept, { action, status, car, list, marks, sel, f }); }, [action, status, car, list, marks, sel, f]);
   const fresh = (x: TrackingChangeOptions) => setF({ date: x.date, time: x.time, narrative: "", pmLocation: "", pmTeam: "" });
+  // opening (VHCI01IS-INIT): the backend's date and time, the actions, the statuses and the default status
   useEffect(() => {
-    trackingChangeOptions().then(x => { setO(x); setStatus(x.defaultStatus); fresh(x); }).catch(e => setMsg(text(e)));
-  }, []);
-  const pick = (a: number) => { setAction(a); setList(null); setMarks({}); if (o) setStatus(a === 1 ? o.defaultStatus : ""); };
+    trackingChangeOptions().then(x => { setO(x); if (!k.f) { setStatus(x.defaultStatus); fresh(x); } }).catch(e => app.toast(text(e), "err"));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const say = (m: string, kind: "ok" | "err" = "ok") => { if (m) app.toast(m, kind); };
+  // VHCI01IS-CAR-STAT: a new action clears the list; Car Status shows the status list and defaults it
+  const pick = (a: number) => { setAction(a); setList(null); setMarks({}); setSel(0); if (o) setStatus(a === 1 ? o.defaultStatus : ""); setF(x => ({ ...x, narrative: "", pmLocation: "" })); };
   const show = async () => {
     setBusy(true);
     try {
       const l = await listIncidents({ action, status: action === 1 ? status : "", car });
-      setList(l); setMarks({}); setSelected(l.rows[0]?.incident ?? ""); setMsg(l.message);
-    } catch (e) { setMsg(text(e)); } finally { setBusy(false); }
+      setList(l); setMarks({}); setSel(l.rows.length ? 1 : 0); say(l.message);
+    } catch (e) { say(text(e), "err"); } finally { setBusy(false); }
   };
+  const rows = list?.rows ?? [];
+  const chosen = sel ? rows[sel - 1] : undefined;
   const change = async () => {
     setBusy(true);
     try {
-      const r = await applyChange({ action, status: action === 1 ? status : "", car, changes: marks, ...f, selected });
-      setMsg(r.message);
+      const r = await applyChange({ action, status: action === 1 ? status : "", car, changes: marks, ...f, selected: chosen?.incident ?? "" });
+      say(r.message);
       if (list) setList({ ...r.listing, currentStatus: r.currentStatus || list.currentStatus, heading: list.heading });
-      setMarks({});
-    } catch (e) { setMsg(text(e)); } finally { setBusy(false); }
+      setMarks({}); setSel(0);
+    } catch (e) { say(text(e), "err"); } finally { setBusy(false); }
   };
-  const set = (k: keyof Form, x: string) => setF(s => ({ ...s, [k]: x }));
-  const open = (key: string, title: string, q?: Record<string, string>) =>
-    app.open({ kind: "screen", key: `egl:${key}${q ? `?${new URLSearchParams(q)}` : ""}`, label: title });
-  const pmFields = action === 1 && (status === "PM" || status === "GO");
-  const noNarrative = action === 3 || action === 7;
+  const open = (code: string, label: string, p: Record<string, string>) => { kept.child = true;
+    app.open({ kind: "screen", key: `egl:${code}${Object.keys(p).length ? `?${new URLSearchParams(p)}` : ""}`, label, params: p }); };
+
+  const pm = action === 1 && (status === "PM" || status === "GO");      // VHCI01IS-CHK-PM
+  const noNarrative = action === 3 || action === 7;                     // DI and MI take no narrative
+  const statuses = o?.statuses ?? [];
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    rbtActions: { items: o?.actions, selected: [action] },
+    ddlStatus: { items: statuses, selected: [at(statuses, status)], visible: action === 1 },
+    txtCarNo: { value: car }, txtCurrentStatus: { value: list?.currentStatus ?? "" },
+    txtStatChgDate: { value: f.date }, txtStatChgTime: { value: f.time },
+    txtPMLoc: { value: f.pmLocation, enabled: pm && !noNarrative }, Text1: { value: f.pmTeam, enabled: pm },
+    mleNarrative: { value: f.narrative, enabled: !noNarrative },
+    // columns: Incd No, Ref # (TRKG-REF-NO: not in the clean API), Event Type, Status, Date, Symp, Change
+    cntIncdInfo: { rows: rows.map(r => [r.incident, "", `${r.eventType} ${r.eventSubType}`.trim(), r.status, r.date, r.symptom, marks[r.incident] ?? r.change]), selected: [sel] },
+    pbtUpdate: { enabled: !!list?.changeEnabled && !busy },
+    pbtList: { enabled: !busy },
+    pbtUpdate1: { enabled: !!o?.canChangeLocation }, pbtUpdate2: { enabled: !!o?.canChangeLocation },
+    pbtUpdate3: { enabled: !!list && !!car },
+  }), [o, action, statuses, status, car, list, f, pm, noNarrative, rows, marks, sel, busy]);
+
+  const F: Record<string, keyof Form> = { txtStatChgDate: "date", txtStatChgTime: "time", txtPMLoc: "pmLocation", Text1: "pmTeam", mleNarrative: "narrative" };
   return (
-    <>
-      <PageHead title="Vehicle Tracking Change Incident" code="VHCI02I" />
-      <section aria-label="Choose" className={panel}>
-        <fieldset className="flex flex-wrap gap-3" aria-label="Action">
-          {o?.actions.map((a, i) => (
-            <label key={a} className="flex items-center gap-1 text-sm">
-              <input type="radio" name="action" checked={action === i + 1} onChange={() => pick(i + 1)} />{a}
-            </label>
-          ))}
-        </fieldset>
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <label className={label}>Car No<input className={field} value={car} maxLength={4} onChange={e => setCar(e.target.value)} /></label>
-          {action === 1 && (
-            <label className={label}>Status<select className={field} value={status} onChange={e => { setStatus(e.target.value); setList(null); }}>
-              {o?.statuses.map(s => <option key={s}>{s}</option>)}</select></label>
-          )}
-          <div className={label}>Current Status<span className="h-9 py-2 font-normal">{list?.currentStatus}</span></div>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={show}>List Incds</button>
-          <button className={`${button} border border-slate-300`} disabled={!o?.canChangeLocation} onClick={() => open("VHYT10I", "Change Location", car ? { carNo: car } : undefined)}>Change Location</button>
-          <button className={`${button} border border-slate-300`} disabled={!o?.canChangeLocation} onClick={() => open("VHCI03I", "CI - Never Go", car ? { carNo: car } : undefined)}>CI - Never Go</button>
-        </div>
-      </section>
-      {list && (
-        <section aria-label="Incidents" className={panel}>
-          <table className="w-full text-sm">
-            <thead><tr className="text-left"><th>Incident</th><th>Status</th><th>Event</th><th>Type</th><th>Date</th><th>Symptom</th><th>{list.heading}</th></tr></thead>
-            <tbody>
-              {list.rows.map(r => (
-                <tr key={r.incident} className={selected === r.incident ? "bg-slate-100 dark:bg-white/5" : ""} onClick={() => setSelected(r.incident)}
-                  onDoubleClick={() => open("VHNAR02I", "Incident Narrative", { incdNo: r.incident })}>
-                  <td>{r.incident}</td><td>{r.status}</td><td>{`${r.eventType} ${r.eventSubType}`.trim()}</td><td>{r.type}</td><td>{r.date}</td><td>{r.symptom}</td>
-                  <td><input aria-label={`${list.heading} ${r.incident}`} className={`${field} h-7 w-24`} value={marks[r.incident] ?? r.change}
-                    onChange={e => setMarks(m => ({ ...m, [r.incident]: e.target.value }))} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <label className={label}>Status Chg Date<input className={field} value={f.date} onChange={e => set("date", e.target.value)} /></label>
-            <label className={label}>Status Chg Time<input className={field} value={f.time} maxLength={4} onChange={e => set("time", e.target.value)} /></label>
-            <label className={label}>PM Loc<input className={field} value={f.pmLocation} disabled={!pmFields || noNarrative} maxLength={2} onChange={e => set("pmLocation", e.target.value)} /></label>
-            <label className={label}>PM Team<input className={field} value={f.pmTeam} disabled={!pmFields} maxLength={1} onChange={e => set("pmTeam", e.target.value)} /></label>
-            <label className={`${label} col-span-2 sm:col-span-4`}>Narrative<textarea className={`${field} h-20`} value={f.narrative} disabled={noNarrative} onChange={e => set("narrative", e.target.value)} /></label>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button className={`${button} bg-bart-600 text-white`} disabled={busy || !list.changeEnabled} onClick={change}>Change</button>
-            <button className={`${button} border border-slate-300`} disabled={!car || !o} onClick={() => open("VHVM11I", "Vehicle Parts Status / Mod Tracking", { carNo: car, passFromGui: o?.maintenanceFrom ?? "" })}>Maint Actions</button>
-            <button className={`${button} border border-slate-300`} onClick={() => { setList(null); setMarks({}); setMsg(""); if (o) fresh(o); }}>Clear</button>
-          </div>
-        </section>
+    <BoundScreen code="VHCI02I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "txtCarNo") setCar(String(v)); else if (F[w]) setF(x => ({ ...x, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => {
+        if (w === "rbtActions") return pick(i);
+        if (w === "ddlStatus") { setStatus(statuses[i - 1] ?? ""); setList(null); setSel(0); return; }
+        if (w === "cntIncdInfo") setSel(i);
+      }}
+      onPress={w => {
+        if (w === "pbtList") return void show();
+        if (w === "pbtUpdate") return void change();
+        if (w === "pbtClear") { setList(null); setMarks({}); setSel(0); setCar(""); if (o) { fresh(o); setAction(1); setStatus(o.defaultStatus); } return; }
+        // VHCI01IS-CHG-LOC -> VHYT03I, VHCI01IS-NGO -> VHCI03I, VHCI02IS-OPN-VM -> VHVM11I
+        if (w === "pbtUpdate1") return open("VHYT03I", "Change Location", car ? { carNo: car, whichGui: "VHCI02I" } : { whichGui: "VHCI02I" });
+        if (w === "pbtUpdate2") return open("VHCI03I", "CI - Never Go", car ? { carNo: car } : {});
+        if (w === "pbtUpdate3") return open("VHVM11I", "Vehicle Parts Status / Mod Tracking", { carNo: car, passFromGui: o?.maintenanceFrom ?? "VHCI02" });
+        if (w === "pbtReturn") { kept = { ...START }; return app.back(); }
+      }}>
+      {chosen && (
+        <p className="wv-note">
+          <label>{list?.heading || "Change"} for {chosen.incident}{" "}
+            <input aria-label={`${list?.heading || "Change"} ${chosen.incident}`} value={marks[chosen.incident] ?? chosen.change} maxLength={4} size={6}
+              onChange={e => setMarks(m => ({ ...m, [chosen.incident]: e.target.value }))} />
+          </label>{" "}
+          <button type="button" onClick={() => open("VHNAR02I", "Incident Narrative", { incdNo: chosen.incident })}>Narrative</button>
+        </p>
       )}
-      {msg && <p role="status" className="mx-2 rounded-lg bg-slate-50 px-3 py-2 text-slate-800">{msg}</p>}
-    </>
+    </BoundScreen>
   );
 }

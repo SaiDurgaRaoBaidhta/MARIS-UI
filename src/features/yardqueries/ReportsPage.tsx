@@ -1,97 +1,91 @@
-/* The yard reports criteria window (old screen VHYT27I), on the clean API: printers, yards and MARIS's proposed dates;
- * Display shows the report below; Hard Copy prints it. The old screen's rules: dates for the history and out of service
- * reports, a car range for car history, no yard for the 04XX report, the 0400 and 04XX reports are printed only, the out
- * of service reports have no hard copy, Hard Copy needs a printer. Display opens the yard location report (VHYT26I) and the
- * out of service detail / summary reports (VHYT32I) below, as the old window opened them. */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { fetchReportOptions, printReport, type PrintRequest, type ReportOptions } from "./api";
-import { HistoryPage } from "./HistoryPage";
-import { OutOfServicePage } from "./OutOfServicePage";
-import { ShopStatusPage } from "./ShopStatusPage";
-import { YardLocationPage } from "./YardLocationPage";
+/* The yard reports criteria window (old screen VHYT27I), drawn as the old screen (BoundScreen) with its widgets bound by their
+ * EGL names, as VHYT27IConnections bound them (tools/egl-connections.mjs VHYT27I). The report comes from the window that opened
+ * it (WHICH-REPORT: the menu or a map's Print). Opening (VHYT27IS-BEGIN): printers (WS70A01), the proposed dates (VHYT27B) and
+ * the yards (VHRT04A), one call; which groups show and whether Display is on follow the report as VHYT27IS-BEGIN set them.
+ * Picking a printer turns Hard Copy on (VHYT27I-HARD-COPY); Hard Copy checks the dates and submits (VHYT27IS-TEST-DATE,
+ * VHYT27IS-SUBMIT: VHYT27A / F / C / D / E / G); Display opens the report's own window (VHYT27I-DISPLAY); coming back from one
+ * turns Hard Copy off again (VHYT27IS-RETURNED). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp } from "@/shared/lib/app-state";
+import { fetchReportOptions, printReport, type ReportOptions } from "./api";
+import { at, iso, mdy, openWindow, pick, text, useLink } from "./bound";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 disabled:bg-slate-100 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
+/** the menu's report codes (WHICH-REPORT) in VHYT27IS-BEGIN's order: REPORT-INDEX = position + 1 */
+export const REPORTS = ["SHOPSTAT", "YARD-LOC", "CAR-HIST", "YARDHIST", "0400-RPT", "OSDETAIL", "OOSSUM", "04XX-RPT"];
 
-/** the menu's report codes (WHICH-REPORT) and what the old window offers for each */
-const REPORTS: { code: string; name: string; dates: boolean; display: boolean; print: boolean }[] = [
-  { code: "SHOPSTAT", name: "Shop status", dates: false, display: true, print: true },
-  { code: "YARD-LOC", name: "Yard location", dates: false, display: true, print: true },
-  { code: "CAR-HIST", name: "Car location history", dates: true, display: true, print: true },
-  { code: "YARDHIST", name: "Yard vehicle status history", dates: true, display: true, print: true },
-  { code: "0400-RPT", name: "0400 report", dates: true, display: false, print: true },
-  { code: "OSDETAIL", name: "Out of service detail", dates: true, display: true, print: false },
-  { code: "OOSSUM", name: "Out of service summary", dates: true, display: true, print: false },
-  { code: "04XX-RPT", name: "04XX report", dates: true, display: false, print: true },
-];
+interface Crit { yard: string; from: string; to: string; fromCar: string; toCar: string }
+/* what the window shows, kept while a report window is open over it */
+const kept: { key: string; c: Crit | null; o: ReportOptions | null } = { key: "", c: null, o: null };
 
 export function ReportsPage() {
-  const [options, setOptions] = useState<ReportOptions | null>(null);
-  const [r, setR] = useState<PrintRequest>({ report: "", yard: "", printer: "", from: "", to: "", fromCar: "", toCar: "" });
-  const [shown, setShown] = useState<PrintRequest | null>(null);
-  const [done, setDone] = useState("");
-  const [error, setError] = useState("");
+  const app = useApp();
+  const link = useLink();
+  const which = (link.whichReport ?? "").trim().toUpperCase();
+  const report = REPORTS.indexOf(which) + 1;                      // VHYT27IW.REPORT-INDEX (0: none)
+  const id = which + "|" + (link.yrdTrkgYrd ?? "");
+  const back = kept.key === id;
+  const [o, setO] = useState<ReportOptions | null>(back ? kept.o : null);
+  const [c, setC] = useState<Crit>(back && kept.c ? kept.c : { yard: (link.yrdTrkgYrd ?? "").trim().toUpperCase(), from: "", to: "", fromCar: "", toCar: "" });
+  const [printer, setPrinter] = useState(0);                     // VHYT27IW-PASSVALUE.PRINT-IDX
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    fetchReportOptions().then(o => { setOptions(o); setR(x => ({ ...x, from: o.from, to: o.to })); }).catch(e => setError(e instanceof Error ? e.message : String(e)));
-  }, []);
-  const set = (k: keyof PrintRequest, v: string) => { setR(x => ({ ...x, [k]: v })); setDone(""); };
-  const report = REPORTS.find(x => x.code === r.report);
-  const hardCopy = async () => {
-    setBusy(true); setError(""); setDone("");
-    try { setDone((await printReport(r)).message); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
-  };
+  useEffect(() => { Object.assign(kept, { key: id, c, o }); }, [id, c, o]);
 
+  /** VHYT27IS-BEGIN (and VHYT27I-DATES: the proposed dates again) */
+  const begin = (dates: boolean) => fetchReportOptions().then(x => {
+    setO(x); x.warnings.forEach(w => app.toast(w, "err"));
+    if (dates) setC(v => ({ ...v, from: mdy(x.from), to: mdy(x.to), yard: v.yard || (x.yards.some(y => y.code === "HY") ? "HY" : "") }));
+  }).catch(e => app.toast(text(e), "err"));
+  useEffect(() => { if (!back || !kept.o) void begin(true); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const yards = (o?.yards ?? []).map(y => `${y.code} - ${y.description}`);
+  const codes = (o?.yards ?? []).map(y => y.code);
+  const printers = o?.printers ?? [];
+  // VHYT27IS-BEGIN's triggers: the date group, the car range group and the yard group, and Display
+  const dates = report === 0 || report >= 3, range = report === 0 || report === 3, yardShown = report !== 8;
+  const display = [1, 2, 3, 4, 6, 7].includes(report);
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    "Drop-down_List1": { items: yards, selected: [at(codes, c.yard)], visible: yardShown },
+    Text1: { value: c.from, visible: dates }, Text2: { value: c.to, visible: dates }, Label1: { visible: dates }, Label3: { visible: dates },
+    Text11: { value: c.fromCar, visible: range }, Text21: { value: c.toCar, visible: range }, Label11: { visible: range }, Label31: { visible: range },
+    Container_Details1: { rows: printers.map(p => [p.description, p.vtam]), selected: [printer] },
+    Push_Button2: { enabled: printer > 0 && !busy },
+    Push_Button3: { enabled: display },
+  }), [yards, codes, c, yardShown, dates, range, printers, printer, busy, display]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const field: Record<string, keyof Crit> = { Text1: "from", Text2: "to", Text11: "fromCar", Text21: "toCar" };
+  const hardCopy = async () => {
+    const p = printers[printer - 1]; if (!p) return;
+    setBusy(true);
+    try {
+      const r = await printReport({ report: which, yard: c.yard, printer: p.vtam, from: iso(c.from), to: iso(c.to), fromCar: c.fromCar.trim(), toCar: c.toCar.trim() });
+      await app.info(r.message, "Information Message");
+      setPrinter(0);                                              // Message_Prompter2 okYesRetry -> deselectAllItems
+    } catch (e) { await app.info(text(e), "Information Message"); }
+    finally { setBusy(false); }
+  };
+  /** VHYT27I-DISPLAY: the report's own window, with what VHYT27IConnections hands it */
+  const show = () => {
+    setPrinter(0);                                                // VHYT27IS-RETURNED when it closes: Hard Copy off
+    const y = c.yard;
+    if (report === 1) return openWindow(app, "VHYT25I", "Shop Status Report", { yrdTrkgYrd: y });
+    if (report === 2) return openWindow(app, "VHYT26I", "Yard Location Status Report", { yrdTrkgYrd: y });
+    if (report === 3) return openWindow(app, "VHYT29I", "Car Location History Report", { yrdTrkgYrd: y, startDate: c.from, endDate: c.to, fromCar: c.fromCar.trim(), toCar: c.toCar.trim() });
+    if (report === 4) return openWindow(app, "VHYT33I", "Yard Vehicle Status History Report", { yrdTrkgYrd: y, startDate: c.from, endDate: c.to });
+    if (report === 6 || report === 7) return openWindow(app, "VHYT32I", "Reason Out Of Service", { yrdTrkgYrd: y, startDate: c.from, endDate: c.to, guiIndex: report });
+  };
   return (
-    <>
-      <PageHead title="Yard Reports" code="VHYT27I" />
-      <section aria-label="Report criteria" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        {!options && !error && <p className="text-slate-500">Loading the report options from MARIS…</p>}
-        {options?.warnings.map(w => <p key={w} className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{w}</p>)}
-        {options && <div className="grid gap-4 md:grid-cols-3">
-          <label className={label}>Report
-            <select className={field} value={r.report} onChange={e => { set("report", e.target.value); setShown(null); }}>
-              <option value="">Choose a report</option>
-              {REPORTS.map(x => <option key={x.code} value={x.code}>{x.name}</option>)}
-            </select>
-          </label>
-          {r.report !== "04XX-RPT" && <label className={label}>Yard
-            <select className={field} value={r.yard} onChange={e => set("yard", e.target.value)}>
-              <option value="">Hayward (HY)</option>
-              {options.yards.map(y => <option key={y.code} value={y.code}>{y.code} – {y.description}</option>)}
-            </select>
-          </label>}
-          <label className={label}>Printer
-            <select className={field} value={r.printer} onChange={e => set("printer", e.target.value)}>
-              <option value="">Choose a printer for Hard Copy</option>
-              {options.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}
-            </select>
-          </label>
-          {report?.dates && <>
-            <label className={label}>From date<input type="date" className={field} value={r.from} onChange={e => set("from", e.target.value)} /></label>
-            <label className={label}>To date<input type="date" className={field} value={r.to} onChange={e => set("to", e.target.value)} /></label>
-          </>}
-          {r.report === "CAR-HIST" && <>
-            <label className={label}>From car<input className={field} maxLength={4} value={r.fromCar} onChange={e => set("fromCar", e.target.value)} /></label>
-            <label className={label}>To car<input className={field} maxLength={4} value={r.toCar} onChange={e => set("toCar", e.target.value)} /></label>
-          </>}
-        </div>}
-        <div className="mt-4 flex gap-2">
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={!report?.display} onClick={() => setShown({ ...r })}>Display</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !report?.print || !r.printer} onClick={() => void hardCopy()}>Hard Copy</button>
-        </div>
-        {done && <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{done}</p>}
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-      </section>
-      {shown?.report === "SHOPSTAT" && <ShopStatusPage key={JSON.stringify(shown)} yard={shown.yard || "HY"} />}
-      {shown?.report === "YARD-LOC" && <YardLocationPage key={JSON.stringify(shown)} yard={shown.yard} />}
-      {(shown?.report === "OSDETAIL" || shown?.report === "OOSSUM") &&
-        <OutOfServicePage key={JSON.stringify(shown)} yard={shown.yard} from={shown.from} to={shown.to} summary={shown.report === "OOSSUM"} />}
-      {(shown?.report === "CAR-HIST" || shown?.report === "YARDHIST") &&
-        <HistoryPage key={JSON.stringify(shown)} kind={shown.report === "CAR-HIST" ? "cars" : "status"}
-                     initial={{ yard: shown.yard, from: shown.from, to: shown.to, fromCar: shown.fromCar, toCar: shown.toCar }} />}
-    </>
+    <BoundScreen code="VHYT27I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (field[w]) setC(x => ({ ...x, [field[w]]: String(v) })); }}
+      onSelect={(w, i) => {
+        if (w === "Container_Details1") setPrinter(i);
+        if (w === "Drop-down_List1") setC(x => ({ ...x, yard: pick(codes, i) }));
+      }}
+      onPress={w => {
+        if (w === "Push_Button2") return void hardCopy();
+        if (w === "Push_Button3" && display) return show();
+        if (w === "Push_Button4") { setPrinter(0); setC(x => ({ ...x, fromCar: "", toCar: "" })); return void begin(true); }
+        if (w === "Push_Button1") { kept.key = ""; return app.back(); }
+      }} />
   );
 }

@@ -1,239 +1,256 @@
-/* Component serials (old VHCF49I list, VHCF50I detail / update, VHCF51I serial hours, VHCF52I serial geo data), on the
- * clean API. List by car, stock and serial; pick a row to view or update it, or to see its hours and geo data (no row:
- * every serial, as the old buttons did). The old screens' messages come from the middleware. */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import {
-  fetchForm, fetchGeo, fetchHours, fetchOptions, fetchSerials, saveGeo, saveHours, saveSerial,
-  type Choice, type Form, type Row, type Stock,
-} from "./api";
+/* Component serials on the clean API (/api/v1/tables-3), drawn as the old screens (BoundScreen) with their widgets bound by
+ * their EGL names (tools/egl-connections.mjs VHCF49I VHCF50I VHCF51I VHCF52I):
+ *   VHCF49I – the list: Drop-down_List1 = stock (VHCF49B -> /options), Text1 = serial, Text3 = car; List runs VHCCS49I_LIST
+ *     (VHCF49E, VHCF49A -> /component-serials). View Details / Update open VHCF50I for the row picked, Serial No Hrs / Serial Geo
+ *     Data open VHCF51I / VHCF52I for it (no row: every serial, as SERIAL-NO-HRS / SERIAL-GEO-DAT did). Closing one lists again.
+ *   VHCF50I – the row's detail (VHCF50IS_INIT lists + VHCF50IS_SELECT -> /component-serials/form); in VIEW every field is off,
+ *     in UPDATE all but Stock No / Cmpnt Ser No / the audit fields are on; Update runs VHCF50IS_SAVE (VHCF50D, VHCF50A ->
+ *     /component-serials/update), Refresh shows the row again.
+ *   VHCF51I – serial hours (VHCF51A -> /serial-hours); picking a row fills Text2..Text6; Update (VHCF51B) lists again.
+ *   VHCF52I – serial geo data (VHCF52C, VHCF52A -> /serial-geo-data); picking a row fills Text2..Text11 and the location;
+ *     Update (VHCF52B) lists again. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { fetchForm, fetchGeo, fetchHours, fetchOptions, fetchSerials, saveGeo, saveHours, saveSerial, type Choice, type Form, type Row, type Stock } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 disabled:bg-slate-100 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const th = "whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]";
-const td = "whitespace-nowrap px-2 py-1";
-const primary = "h-9 rounded-lg bg-bart-600 px-4 font-semibold text-white disabled:opacity-50";
-const secondary = "h-9 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-700 disabled:opacity-50";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const str = (v: unknown) => v == null || typeof v === "object" ? "" : String(v);
+const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 
-/** the old detail screen's captions, by record field */
-const CAPTIONS: Record<string, string> = {
-  stockNo: "Stock No", cmpntSerialNo: "Cmpnt Ser No", carNo: "Car No", carNoPrev: "Car No Prev", homeYrd: "Home Yrd", cmpntEquipType: "CmpntEqpType",
-  cmpntTrackingCd: "Cmpnt Trk Cd", configStat: "Config Stat", serialStat: "Serial Stat", serialConfigdInd: "Serial Config Ind", shopLoc: "Shop Loc",
-  posnCd: "Posn Cd", dateAxle: "Date Axle", dateBuyRebuilt: "Date Buy Rebuilt", dateInstalled: "Date Installed", dateLastRemoved: "Date Last Removed",
-  emplNo: "Empl No", lastRemovedBy: "Last Removed By", parentEquipType: "Parent Equip Type", parentPosnCd: "Parent Posn Cd", parentSerialNo: "Parent Serl No",
-  parentStockNo: "Parent Stock No", dateHubCoupRepl: "Dt Hub Coup Repl", secCmpntStat: "Sec Cmpnt Stat", cmpntFailureCd: "Cmpnt Fail Cd", jobNo: "Job No",
-  subJobDocNo: "Sub Job Doc No", armatureNo: "Armature No", dateCmpntEvaluat: "Dt Cmp Eval", dateCmpntRepr: "Dt Cmp Repr", prevTrkSerialNo: "PrevTrk Ser No",
-  prevTrkPosCd: "PrevTrk Pos Cd", prevTrkStockNo: "Prev Trk Stock No", prevAxlSerialNo: "PrevAxl Ser No", prevAxlePosCd: "Prev Axle Pos Cd",
-  dateTrkRemove: "Dt Trk Remove", timeTrkRemove: "Time Trk Remove", truckStat: "Truck Stat", dateLastUpd: "DateLastUpd", timeLastUpd: "TimeLastUpd",
-  termLastUpd: "TermLastUpd", dateMaintUpd: "DateMaintUpd", timeMaintUpd: "TimeMaintUpd", termMaintUpd: "TermMaintUpd",
-};
-/** the old detail screen's drop-downs: field -> the program whose rows it lists */
-const LISTS: Record<string, string> = {
-  homeYrd: "VHCF50B", shopLoc: "VHCF50C", configStat: "VHCF50E", serialStat: "VHCF50F", cmpntEquipType: "VHCF50G", parentEquipType: "VHCF50H",
-  posnCd: "VHCF50J", parentPosnCd: "VHCF50K", cmpntTrackingCd: "VHCF50L", parentStockNo: "VHCF50M",
-};
-/** fields the old detail screen never lets you change (keys and the audit fields) */
-const LOCKED = new Set(["stockNo", "cmpntSerialNo", "dateLastUpd", "timeLastUpd", "termLastUpd", "dateMaintUpd", "timeMaintUpd", "termMaintUpd"]);
-const COLUMNS = ["stockNo", "cmpntSerialNo", "carNo", "homeYrd", "cmpntEquipType", "posnCd", "serialStat", "configStat", "shopLoc", "dateInstalled"];
+/** VHCF49I's table: its columns' record attributes, in the old order */
+const LIST_COLS = ["stockNo", "cmpntSerialNo", "carNo", "carNoPrev", "posnCd", "serialStat", "cmpntEquipType", "configStat", "cmpntTrackingCd", "serialConfigdInd",
+  "parentStockNo", "parentSerialNo", "parentPosnCd", "parentEquipType", "dateAxle", "dateInstalled", "dateLastRemoved", "lastRemovedBy", "dateBuyRebuilt", "posnCd",
+  "emplNo", "homeYrd", "shopLoc", "dateHubCoupRepl", "secCmpntStat", "cmpntFailureCd", "jobNo", "subJobDocNo", "armatureNo", "dateCmpntEvaluat", "dateCmpntRepr",
+  "dateLastUpd", "prevTrkSerialNo", "prevTrkPosCd", "prevTrkStockNo", "prevAxlSerialNo", "prevAxlePosCd", "dateTrkRemove", "timeTrkRemove", "truckStat",
+  "timeLastUpd", "termLastUpd", "dateMaintUpd", "timeMaintUpd", "termMaintUpd"];
 
-function Alert({ text, ok }: { text?: string; ok?: boolean }) {
-  if (!text) return null;
-  return <p role={ok ? "status" : "alert"} className={`mt-3 rounded-lg px-3 py-2 ${ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>{text}</p>;
-}
+/* what the list shows, kept while a child window is open over it */
+const kept = { stock: "", serial: "", car: "", rows: null as Row[] | null, listed: false };
 
-function Table({ name, rows, columns, selected, select }: { name: string; rows: Row[]; columns: string[]; selected?: number; select?: (i: number) => void }) {
+/** VHCF49I – MRS_Serial_No */
+export function ComponentSerialsPage() {
+  const app = useApp();
+  const [stocks, setStocks] = useState<Stock[]>([]);
+  const [c, setC] = useState({ stock: kept.stock, serial: kept.serial, car: kept.car });
+  const [rows, setRows] = useState<Row[] | null>(kept.rows);
+  const [sel, setSel] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { Object.assign(kept, c, { rows }); }, [c, rows]);
+
+  const list = async (crit = c) => {
+    setBusy(true);
+    try { const r = await fetchSerials(crit.car.trim(), crit.stock, crit.serial.trim()); setRows(r.rows); setSel(0); kept.listed = true; if (r.message) app.toast(r.message); }
+    catch (e) { setRows(null); setSel(0); app.toast(text(e), "err"); }
+    finally { setBusy(false); }
+  };
+  // opening: the stock list (VHCCS49I_INIT); back from a child window: list again (closedWidget -> VHCCS49I_LIST)
+  useEffect(() => {
+    fetchOptions().then(o => { setStocks(o.stocks); if (o.warning) app.toast(o.warning, "err"); }).catch(e => app.toast(text(e), "err"));
+    if (kept.listed) void list(kept);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const items = useMemo(() => ["ALL", ...stocks.map(s => s.text)], [stocks]);
+  const stockIdx = c.stock ? stocks.findIndex(s => s.stock === c.stock) + 2 : 1;
+  const row = sel && rows ? rows[sel - 1] : undefined;
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    "Drop-down_List1": { items, selected: [Math.max(1, stockIdx)] },
+    Text1: { value: c.serial }, Text3: { value: c.car },
+    VAGen_Container_Details1: { rows: (rows ?? []).map(r => LIST_COLS.map(k => str(r[k]))), selected: [sel] },
+    // Delete: VHCF49D has no clean API; it stays off
+    Push_Button71: { enabled: false },
+    Push_Button41: { enabled: !!row }, Push_Button31: { enabled: !!row },
+    Push_Button51: { enabled: rows !== null }, Push_Button61: { enabled: rows !== null },
+  }), [items, stockIdx, c, rows, sel, row]);
+  const open = (key: string, label: string, params: Record<string, unknown>) => app.open({ kind: "screen", key, label, params });
+  const range = { stock: str(row?.stockNo), serial: str(row?.cmpntSerialNo) };
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-      <table aria-label={name} className="w-full border-collapse text-[12px]">
-        <thead><tr>{columns.map(c => <th key={c} className={th}>{CAPTIONS[c] ?? c}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => (
-          <tr key={i} aria-selected={selected === i} onClick={() => select?.(i)}
-              className={`cursor-pointer ${selected === i ? "bg-bart-50 dark:bg-[#17324d]" : "even:bg-slate-50 dark:even:bg-[#0f2032]"}`}>
-            {columns.map(c => <td key={c} className={td}>{String(r[c] ?? "")}</td>)}
-          </tr>))}
-        </tbody>
-      </table>
-    </div>
+    <BoundScreen code="VHCF49I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "Text1") setC(x => ({ ...x, serial: String(v) })); if (w === "Text3") setC(x => ({ ...x, car: String(v) })); }}
+      onSelect={(w, i) => {
+        if (w === "VAGen_Container_Details1") setSel(i);
+        if (w === "Drop-down_List1") setC(x => ({ ...x, stock: i > 1 ? stocks[i - 2]?.stock ?? "" : "" }));
+      }}
+      onPress={w => {
+        if (w === "Push_Button1") return void list();
+        if (w === "Push_Button2") { setC({ stock: "", serial: "", car: "" }); setRows(null); setSel(0); kept.listed = false; return; }
+        if ((w === "Push_Button41" || w === "Push_Button31") && !row) return app.toast("PLEASE SELECT AN ROW", "err");
+        if (w === "Push_Button41") return open("egl:VHCF50I", "Serial No Detail", { row, update: false });
+        if (w === "Push_Button31") return open("egl:VHCF50I", "Serial No Detail", { row, update: true });
+        if (w === "Push_Button51") return open("egl:VHCF51I", "Serial No Hrs", range);
+        if (w === "Push_Button61") return open("egl:VHCF52I", "Serial Geo Data", range);
+        if (w === "Push_Button3") return open("egl:VHCF36I", "Print", {});
+        if (w === "Push_Button81") { kept.listed = false; return app.back(); }
+      }} />
   );
 }
 
-function Detail({ row, update, close }: { row: Row; update: boolean; close: () => void }) {
+/** VHCF50I's fields: widget -> record attribute */
+const DETAIL: Record<string, string> = {
+  Text1: "stockNo", Text2: "carNo", Text3: "carNoPrev", Text5: "cmpntSerialNo", Text14: "dateLastRemoved", Text15: "emplNo", Text16: "lastRemovedBy",
+  Text19: "parentSerialNo", Text28: "dateLastUpd", Text29: "timeLastUpd", Text30: "termLastUpd", Text31: "dateMaintUpd", Text32: "timeMaintUpd", Text33: "termMaintUpd",
+  Text7: "dateBuyRebuilt", Text8: "dateAxle", Text9: "dateInstalled", Text4: "dateHubCoupRepl", Text6: "secCmpntStat", Text10: "cmpntFailureCd", Text13: "jobNo",
+  Text17: "subJobDocNo", Text11: "armatureNo", Text12: "dateCmpntEvaluat", Text18: "dateCmpntRepr", Text201: "prevTrkSerialNo", Text21: "prevTrkPosCd",
+  Text22: "prevTrkStockNo", Text23: "prevAxlSerialNo", Text24: "prevAxlePosCd", Text26: "dateTrkRemove", Text25: "timeTrkRemove", Text20: "truckStat",
+};
+/** VHCF50I's drop-downs: widget -> [record attribute, the program whose rows it lists] */
+const DROPS: Record<string, [string, string]> = {
+  "Drop-down_List1": ["homeYrd", "VHCF50B"], "Drop-down_List2": ["shopLoc", "VHCF50C"], "Drop-down_List4": ["configStat", "VHCF50E"],
+  "Drop-down_List5": ["serialStat", "VHCF50F"], "Drop-down_List6": ["cmpntEquipType", "VHCF50G"], "Drop-down_List7": ["parentEquipType", "VHCF50H"],
+  "Drop-down_List8": ["posnCd", "VHCF50J"], "Drop-down_List9": ["parentPosnCd", "VHCF50K"], "Drop-down_List10": ["cmpntTrackingCd", "VHCF50L"],
+  "Drop-down_List11": ["parentStockNo", "VHCF50M"],
+};
+/** the widgets ENABLE-SAVE / DISABLE-SAVE turn on and off (all but the keys and the audit fields) */
+const SAVE_WIDGETS = ["Text2", "Text3", "Text14", "Text15", "Text16", "Text19", "Text7", "Text8", "Text9", "Text4", "Text6", "Text10", "Text13", "Text17", "Text11",
+  "Text12", "Text18", "Text201", "Text21", "Text22", "Text23", "Text24", "Text26", "Text25", "Text20", "mleNarrative", "Drop-down_List3", ...Object.keys(DROPS)];
+const CONFIG_IND = ["N", "Y"];
+
+/** a drop-down's entries: the program's rows, with the row's own value first when the list lacks it */
+function choices(list: Choice[], v: string): { items: string[]; codes: string[] } {
+  const codes = list.map(x => x.code), items = list.map(x => x.text || x.code);
+  if (v.trim() && !codes.some(x => x.trim() === v.trim())) return { items: [v, ...items], codes: [v, ...codes] };
+  return { items, codes };
+}
+
+/** VHCF50I – MRS_Serial_No - Detail view */
+export function SerialDetailPage() {
+  const app = useApp();
+  const { row = {}, update = false } = usePageParams<{ row: Row; update: boolean }>();
   const [f, setF] = useState<Form | null>(null);
   const [form, setForm] = useState<Row>({});
   const [comments, setComments] = useState("");
-  const [result, setResult] = useState<{ text: string; ok: boolean } | null>(null);
-  useEffect(() => {
-    fetchForm(row).then(x => { setF(x); setForm(x.form); setComments(x.comments); }).catch(e => setResult({ text: message(e), ok: false }));
-  }, [row]);
+  const [busy, setBusy] = useState(false);
+  const load = () => fetchForm(row).then(x => { setF(x); setForm(x.form); setComments(x.comments); x.warnings.forEach(w => app.toast(w, "err")); })
+    .catch(e => app.toast(text(e), "err"));
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const drops = useMemo(() => Object.fromEntries(Object.entries(DROPS).map(([w, [k, p]]) => [w, choices(f?.lists[p] ?? [], str(form[k]))])), [f, form]);
+  const widgets = useMemo<Record<string, BoundWidget>>(() => {
+    const out: Record<string, BoundWidget> = {
+      ...Object.fromEntries(Object.entries(DETAIL).map(([w, k]) => [w, { value: str(form[k]) }])),
+      ...Object.fromEntries(Object.entries(DROPS).map(([w, [k]]) => [w, { items: drops[w].items, selected: [at(drops[w].codes, str(form[k]))] }])),
+      "Drop-down_List3": { items: CONFIG_IND, selected: [at(CONFIG_IND, str(form.serialConfigdInd))] },
+      mleNarrative: { value: comments },
+      Text1: { value: str(form.stockNo), enabled: false }, Text5: { value: str(form.cmpntSerialNo), enabled: false },
+      Push_Button1: { enabled: update && !!f },
+    };
+    if (!update) for (const w of SAVE_WIDGETS) out[w] = { ...out[w], enabled: false };
+    return out;
+  }, [form, drops, comments, update, f]);
   const save = async () => {
-    try { const r = await saveSerial(row, form, comments); setResult({ text: r.message, ok: true }); } catch (e) { setResult({ text: message(e), ok: false }); }
-  };
-  const input = (k: string) => {
-    const list: Choice[] | undefined = LISTS[k] ? f?.lists[LISTS[k]] : undefined;
-    const disabled = !update || LOCKED.has(k);
-    const v = String(form[k] ?? "");
-    return (
-      <label key={k} className={label}>{CAPTIONS[k] ?? k}
-        {list ? (
-          <select className={field} value={v} disabled={disabled} onChange={e => setForm(x => ({ ...x, [k]: e.target.value }))}>
-            <option value="" />
-            {!list.some(c => c.code === v) && v && <option value={v}>{v}</option>}
-            {list.map(c => <option key={c.code + c.text} value={c.code}>{c.text}</option>)}
-          </select>
-        ) : <input className={field} value={v} disabled={disabled} onChange={e => setForm(x => ({ ...x, [k]: e.target.value }))} />}
-      </label>);
+    setBusy(true);
+    try { const r = await saveSerial(row, form, comments); app.toast(r.message, r.ok ? "ok" : "err"); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
   return (
-    <section aria-label="Serial detail" className={panel}>
-      <h2 className="mb-3 font-semibold">{update ? "Update" : "Detail"} of serial {String(row.cmpntSerialNo ?? "")}</h2>
-      {f?.warnings.map(w => <p key={w} className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{w}</p>)}
-      {f && <>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{Object.keys(form).filter(k => k in CAPTIONS).map(input)}</div>
-        <label className={`${label} mt-3`}>Comments
-          <textarea className="min-h-20 rounded-lg border border-slate-300 p-2" value={comments} disabled={!update} onChange={e => setComments(e.target.value)} />
-        </label>
-      </>}
-      <div className="mt-3 flex gap-2">
-        {update && <button type="button" className={primary} disabled={!f} onClick={() => void save()}>Save</button>}
-        <button type="button" className={secondary} onClick={close}>Close</button>
-      </div>
-      <Alert text={result?.text} ok={result?.ok} />
-    </section>
+    <BoundScreen code="VHCF50I" widgets={widgets} busy={busy}
+      onChange={(w, v) => {
+        if (DETAIL[w]) setForm(x => ({ ...x, [DETAIL[w]]: String(v) }));
+        if (w === "mleNarrative") setComments(String(v).slice(0, 1000));
+      }}
+      onSelect={(w, i) => {
+        if (DROPS[w]) setForm(x => ({ ...x, [DROPS[w][0]]: i > 0 ? drops[w].codes[i - 1] ?? "" : "" }));
+        if (w === "Drop-down_List3") setForm(x => ({ ...x, serialConfigdInd: CONFIG_IND[i - 1] ?? "" }));
+      }}
+      onPress={w => {
+        if (w === "Push_Button1") return void save();
+        if (w === "Push_Button2") { if (f) { setForm(f.form); setComments(f.comments); } return; }
+        if (w === "Push_Button3") return app.back();
+      }} />
   );
 }
 
-function Hours({ stock, serial, close }: { stock: string; serial: string; close: () => void }) {
+const HOURS_COLS = ["stockNo", "cmpntSerialNo", "dateHrsPosted", "cmpntCumHrs", "cmpntCumMin", "dateLastUpd", "timeLastUpd", "termLastUpd", "dateMaintUpd", "timeMaintUpd", "termMaintUpd"];
+
+/** VHCF51I – MRS_Serial_No_Hrs */
+export function SerialHoursPage() {
+  const app = useApp();
+  const { stock = "", serial = "" } = usePageParams<{ stock: string; serial: string }>();
   const [rows, setRows] = useState<Row[]>([]);
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const [sel, setSel] = useState<number>();
-  const [edit, setEdit] = useState({ hours: "", minutes: "", date: "" });
-  const load = () => fetchHours(stock, serial).then(r => { setRows(r.rows); if (r.message) setMsg({ text: r.message, ok: false }); }).catch(e => setMsg({ text: message(e), ok: false }));
-  useEffect(() => { void load(); }, [stock, serial]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [sel, setSel] = useState(0);
+  const [e, setE] = useState({ stock: "", serial: "", date: "", hours: "0", minutes: "0" });
+  const [busy, setBusy] = useState(false);
+  const empty = { stock: "", serial: "", date: "", hours: "0", minutes: "0" };
+  const load = () => fetchHours(stock, serial).then(r => { setRows(r.rows); setSel(0); if (r.message) app.toast(r.message); }).catch(x => app.toast(text(x), "err"));
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (i: number) => {
     setSel(i);
-    const r = rows[i];
-    setEdit({ hours: String(r.cmpntCumHrs ?? ""), minutes: String(r.cmpntCumMin ?? ""), date: String(r.dateHrsPosted ?? "") });
+    const r = rows[i - 1];
+    setE(r ? { stock: str(r.stockNo), serial: str(r.cmpntSerialNo), date: str(r.dateHrsPosted), hours: str(r.cmpntCumHrs), minutes: str(r.cmpntCumMin) } : empty);
   };
   const save = async () => {
-    if (sel === undefined) return;
-    const r = rows[sel];
+    if (!e.stock) return app.toast("PLEASE SELECT AN ROW", "err");
+    setBusy(true);
     try {
-      const a = await saveHours({ stock: String(r.stockNo), serial: String(r.cmpntSerialNo), cumulativeHours: Number(edit.hours) || 0, cumulativeMinutes: Number(edit.minutes) || 0, datePosted: edit.date });
-      setMsg({ text: a.message, ok: true });
-      void load();
-    } catch (e) { setMsg({ text: message(e), ok: false }); }
+      const r = await saveHours({ stock: e.stock, serial: e.serial, cumulativeHours: Number(e.hours) || 0, cumulativeMinutes: Number(e.minutes) || 0, datePosted: e.date });
+      app.toast(r.message, r.ok ? "ok" : "err");
+      if (r.ok) { setE(empty); await load(); }
+    } catch (x) { app.toast(text(x), "err"); } finally { setBusy(false); }
   };
+  const widgets: Record<string, BoundWidget> = {
+    VAGen_Container_Details1: { rows: rows.map(r => HOURS_COLS.map(k => str(r[k]))), selected: [sel] },
+    Text2: { value: e.stock }, Text3: { value: e.serial }, Text4: { value: e.date }, Text5: { value: e.hours }, Text6: { value: e.minutes },
+    // VHCF49I-TRIGGER ENABLE-UPDT: the list screen lets the user update
+    Push_Button1: { enabled: true },
+  };
+  const F: Record<string, keyof typeof e> = { Text4: "date", Text5: "hours", Text6: "minutes" };
   return (
-    <section aria-label="Serial hours" className={panel}>
-      <h2 className="mb-3 font-semibold">Serial hours</h2>
-      <Table name="Hours" rows={rows} columns={["stockNo", "cmpntSerialNo", "cmpntCumHrs", "cmpntCumMin", "dateHrsPosted"]} selected={sel} select={pick} />
-      {sel !== undefined && <div className="mt-3 grid grid-cols-3 gap-3">
-        <label className={label}>Cum hours<input className={field} value={edit.hours} onChange={e => setEdit(x => ({ ...x, hours: e.target.value }))} /></label>
-        <label className={label}>Cum minutes<input className={field} value={edit.minutes} onChange={e => setEdit(x => ({ ...x, minutes: e.target.value }))} /></label>
-        <label className={label}>Date hrs posted<input className={field} value={edit.date} onChange={e => setEdit(x => ({ ...x, date: e.target.value }))} /></label>
-      </div>}
-      <div className="mt-3 flex gap-2">
-        <button type="button" className={primary} disabled={sel === undefined} onClick={() => void save()}>Update hours</button>
-        <button type="button" className={secondary} onClick={close}>Close</button>
-      </div>
-      <Alert text={msg?.text} ok={msg?.ok} />
-    </section>
+    <BoundScreen code="VHCF51I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setE(x => ({ ...x, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (w === "VAGen_Container_Details1") pick(i); }}
+      onPress={w => {
+        if (w === "Push_Button1") return void save();
+        if (w === "Push_Button3") { setSel(0); setE(empty); return; }
+        if (w === "Push_Button4") return app.back();
+      }} />
   );
 }
 
-function Geo({ stock, serial, close }: { stock: string; serial: string; close: () => void }) {
+const GEO_COLS = ["stockNo", "cmpntSerialNo", "geoDataName", "dateMeasured", "timeMeasured", "measurement", "measuredBy", "inspectorEmplNo", "loc", "posnCd", "carNo",
+  "dateLastUpd", "timeLastUpd", "termLastUpd", "dateMaintUpd", "timeMaintUpd", "termMaintUpd"];
+/** VHCF52I's fields: widget -> record attribute */
+const GEO: Record<string, string> = { Text2: "stockNo", Text3: "cmpntSerialNo", Text4: "geoDataName", Text5: "dateMeasured", Text6: "timeMeasured", Text7: "measurement",
+  Text8: "measuredBy", Text9: "inspectorEmplNo", Text10: "posnCd", Text11: "carNo" };
+
+/** VHCF52I – MRS_Serial_Geo_Dat */
+export function SerialGeoPage() {
+  const app = useApp();
+  const { stock = "", serial = "" } = usePageParams<{ stock: string; serial: string }>();
   const [rows, setRows] = useState<Row[]>([]);
   const [locations, setLocations] = useState<string[]>([]);
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  useEffect(() => {
-    fetchGeo(stock, serial).then(r => { setRows(r.rows); setLocations(r.locations); if (r.message) setMsg({ text: r.message, ok: false }); })
-      .catch(e => setMsg({ text: message(e), ok: false }));
-  }, [stock, serial]);
-  const [sel, setSel] = useState<number>();
-  const [m, setM] = useState({ measurement: "", date: "", by: "", inspector: "", location: "" });
-  const pick = (i: number) => {
-    setSel(i);
-    const r = rows[i];
-    setM({ measurement: String(r.measurement ?? ""), date: String(r.dateMeasured ?? ""), by: String(r.measuredBy ?? ""), inspector: String(r.inspectorEmplNo ?? ""), location: String(r.loc ?? "") });
-  };
+  const [sel, setSel] = useState(0);
+  const [g, setG] = useState<Row>({});
+  const [busy, setBusy] = useState(false);
+  const load = () => fetchGeo(stock, serial).then(r => { setRows(r.rows); setLocations(r.locations ?? []); setSel(0); if (r.message) app.toast(r.message); })
+    .catch(x => app.toast(text(x), "err"));
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
-    if (sel === undefined) return;
-    const r = rows[sel];
+    if (!str(g.stockNo)) return app.toast("PLEASE SELECT AN ROW", "err");
+    setBusy(true);
     try {
-      const a = await saveGeo({ stock: String(r.stockNo), serial: String(r.cmpntSerialNo), geoDataName: String(r.geoDataName ?? ""), dateMeasured: m.date,
-        timeMeasured: String(r.timeMeasured ?? ""), measurement: m.measurement, measuredBy: m.by, inspector: m.inspector, location: m.location,
-        position: String(r.posnCd ?? ""), car: String(r.carNo ?? "") });
-      setMsg({ text: a.message, ok: true });
-    } catch (e) { setMsg({ text: message(e), ok: false }); }
+      const r = await saveGeo({ stock: str(g.stockNo), serial: str(g.cmpntSerialNo), geoDataName: str(g.geoDataName), dateMeasured: str(g.dateMeasured),
+        timeMeasured: str(g.timeMeasured), measurement: str(g.measurement), measuredBy: str(g.measuredBy), inspector: str(g.inspectorEmplNo), location: str(g.loc),
+        position: str(g.posnCd), car: str(g.carNo) });
+      app.toast(r.message, r.ok ? "ok" : "err");
+      if (r.ok) { setG({}); await load(); }
+    } catch (x) { app.toast(text(x), "err"); } finally { setBusy(false); }
+  };
+  const widgets: Record<string, BoundWidget> = {
+    VAGen_Container_Details1: { rows: rows.map(r => GEO_COLS.map(k => str(r[k]))), selected: [sel] },
+    ...Object.fromEntries(Object.entries(GEO).map(([w, k]) => [w, { value: str(g[k]) }])),
+    "Drop-down_List1": { items: locations, selected: [at(locations, str(g.loc))] },
+    Push_Button1: { enabled: true },
   };
   return (
-    <section aria-label="Serial geo data" className={panel}>
-      <h2 className="mb-3 font-semibold">Serial geo data</h2>
-      <Table name="Geo data" rows={rows} columns={["stockNo", "cmpntSerialNo", "geoDataName", "dateMeasured", "timeMeasured", "measurement", "measuredBy", "loc", "carNo"]}
-             selected={sel} select={pick} />
-      {sel !== undefined && <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <label className={label}>Measurement<input className={field} value={m.measurement} onChange={e => setM(x => ({ ...x, measurement: e.target.value }))} /></label>
-        <label className={label}>Date measured<input className={field} value={m.date} onChange={e => setM(x => ({ ...x, date: e.target.value }))} /></label>
-        <label className={label}>Measured by<input className={field} value={m.by} onChange={e => setM(x => ({ ...x, by: e.target.value }))} /></label>
-        <label className={label}>Inspector<input className={field} value={m.inspector} onChange={e => setM(x => ({ ...x, inspector: e.target.value }))} /></label>
-        <label className={label}>Location
-          <select className={field} value={m.location} onChange={e => setM(x => ({ ...x, location: e.target.value }))}>
-            <option value="" />{locations.map(l => <option key={l} value={l}>{l}</option>)}
-          </select>
-        </label>
-      </div>}
-      <div className="mt-3 flex gap-2">
-        <button type="button" className={primary} disabled={sel === undefined} onClick={() => void save()}>Update geo data</button>
-        <button type="button" className={secondary} onClick={close}>Close</button>
-      </div>
-      <Alert text={msg?.text} ok={msg?.ok} />
-    </section>
-  );
-}
-
-export function ComponentSerialsPage() {
-  const [stocks, setStocks] = useState<Stock[]>([]);
-  const [crit, setCrit] = useState({ car: "", stock: "", serial: "" });
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const [sel, setSel] = useState<number>();
-  const [open, setOpen] = useState<"view" | "update" | "hours" | "geo" | null>(null);
-  useEffect(() => { fetchOptions().then(o => { setStocks(o.stocks); if (o.warning) setError(o.warning); }).catch(e => setError(message(e))); }, []);
-  const list = async () => {
-    setError(""); setNote(""); setSel(undefined); setOpen(null);
-    try { const r = await fetchSerials(crit.car, crit.stock, crit.serial); setRows(r.rows); setNote(r.message ?? ""); } catch (e) { setRows(null); setError(message(e)); }
-  };
-  const row = sel === undefined || !rows ? undefined : rows[sel];
-  return (
-    <>
-      <PageHead title="Component Serial Numbers" code="VHCF49I" />
-      <section aria-label="Criteria" className={panel}>
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className={label}>Stock Number
-            <select className={field} value={crit.stock} onChange={e => setCrit(x => ({ ...x, stock: e.target.value }))}>
-              <option value="" />{stocks.map(s => <option key={s.stock + s.text} value={s.stock}>{s.text}</option>)}
-            </select>
-          </label>
-          <label className={label}>Component Serial No<input className={field} maxLength={12} value={crit.serial} onChange={e => setCrit(x => ({ ...x, serial: e.target.value }))} /></label>
-          <label className={label}>Car Number<input className={field} maxLength={4} value={crit.car} onChange={e => setCrit(x => ({ ...x, car: e.target.value }))} /></label>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" className={primary} onClick={() => void list()}>List</button>
-          <button type="button" className={secondary} disabled={!row} onClick={() => setOpen("view")}>View Details</button>
-          <button type="button" className={secondary} disabled={!row} onClick={() => setOpen("update")}>Update</button>
-          <button type="button" className={secondary} disabled={!rows} onClick={() => setOpen("hours")}>Serial No Hrs</button>
-          <button type="button" className={secondary} disabled={!rows} onClick={() => setOpen("geo")}>Serial Geo Data</button>
-        </div>
-        {note && <p role="status" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{note}</p>}
-        <Alert text={error} />
-      </section>
-      {rows && <section aria-label="Serials" className="mx-2 mb-4"><Table name="Component serials" rows={rows} columns={COLUMNS} selected={sel} select={setSel} /></section>}
-      {row && (open === "view" || open === "update") && <Detail key={`${sel}-${open}`} row={row} update={open === "update"} close={() => setOpen(null)} />}
-      {open === "hours" && <Hours stock={String(row?.stockNo ?? "")} serial={String(row?.cmpntSerialNo ?? "")} close={() => setOpen(null)} />}
-      {open === "geo" && <Geo stock={String(row?.stockNo ?? "")} serial={String(row?.cmpntSerialNo ?? "")} close={() => setOpen(null)} />}
-    </>
+    <BoundScreen code="VHCF52I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (GEO[w]) setG(x => ({ ...x, [GEO[w]]: String(v) })); }}
+      onSelect={(w, i) => {
+        if (w === "VAGen_Container_Details1") { setSel(i); setG(i ? { ...rows[i - 1] } : {}); }
+        if (w === "Drop-down_List1") setG(x => ({ ...x, loc: i > 0 ? locations[i - 1] ?? "" : "" }));
+      }}
+      onPress={w => {
+        if (w === "Push_Button1") return void save();
+        if (w === "Push_Button2") { setSel(0); setG({}); return; }
+        if (w === "Push_Button3") return app.back();
+      }} />
   );
 }

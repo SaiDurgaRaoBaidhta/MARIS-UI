@@ -1,74 +1,39 @@
-/* Shop status report (old screen VHYT25I), on the clean API: the shop's cars with their time in the shop (the old
- * report's arithmetic is the middleware's), the average, and the cars out of the yard. The old report was opened from
- * VHYT27I with a yard; here the yard can also be typed. */
-import { useCallback, useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* Shop status report (old screen VHYT25I), drawn as the old screen (BoundScreen) with its widgets bound by their EGL names, as
+ * VHYT25IConnections bound them. VHYT27I's Display opens it with the yard (VHYT25W_PASSVALUE.YRD-TRKG-YRD); opening runs
+ * VHYT25IS-GET-DATA (VHYT25A) and VHYT30IS-GET-DATA (VHYT30A), one call. The cells are the old REFORMAT's: the car with its
+ * orientation marks, the status with TI, the elapsed time as "N-Days H-Hrs" (shop) and "N-Day H-Hrs M-Min" (exchange). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp } from "@/shared/lib/app-state";
 import { fetchShopStatus, type ShopCar, type ShopStatus } from "./api";
+import { text, today, useLink } from "./bound";
 
-const field = "h-9 w-24 rounded-lg border border-slate-300 bg-white px-2 uppercase text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const th = "whitespace-nowrap border-b border-slate-200 bg-slate-50 px-2 py-1 text-left dark:border-line-dark dark:bg-[#12263b]";
-const td = "whitespace-nowrap px-2 py-1";
+const tag = (c: ShopCar) => `${c.leftEnd || " "}${c.car}${c.rightEnd || " "}`;
+const status = (c: ShopCar) => `${c.status}${c.incident ? " TI" : ""}`;
+const shopTime = (d?: number, h?: number) => (d === undefined ? "" : `${d}-Days ${h ?? 0}-Hrs`);
 
-const time = (d?: number, h?: number, m?: number) => (d === undefined ? "" : `${d} days ${h} hrs` + (m === undefined ? "" : ` ${m} min`));
-const tag = (c: ShopCar) => `${c.leftEnd}${c.car}${c.rightEnd}`;
-const status = (c: ShopCar) => (c.incident ? `${c.status} TI` : c.status);
-
-export function ShopStatusPage({ yard: given }: { yard?: string }) {
-  const [yard, setYard] = useState(given ?? "");
-  const [report, setReport] = useState<ShopStatus | null>(null);
-  const [error, setError] = useState("");
+export function ShopStatusPage({ yard: given }: { yard?: string } = {}) {
+  const app = useApp();
+  const link = useLink();
+  const yard = (given ?? link.yrdTrkgYrd ?? "").trim().toUpperCase();
+  const [r, setR] = useState<ShopStatus | null>(null);
   const [busy, setBusy] = useState(false);
-  const show = useCallback(async (y: string) => {
-    if (!y.trim()) return;
-    setBusy(true); setError("");
-    try { setReport(await fetchShopStatus(y.trim().toUpperCase())); }
-    catch (e) { setReport(null); setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  }, []);
-  useEffect(() => { if (given) void show(given); }, [given, show]);
+  const [runDate] = useState(today);
+  useEffect(() => {
+    if (!yard) { app.toast("Open the shop status report from the reports window (VHYT27I) with a yard.", "err"); return; }
+    setBusy(true);
+    fetchShopStatus(yard).then(setR).catch(e => app.toast(text(e), "err")).finally(() => setBusy(false));
+  }, [yard]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
-    <>
-      <PageHead title="Shop Status Report" code="VHYT25I" />
-      <section aria-label="Report" className="mx-2 mb-6 flex flex-col gap-4">
-        <div className="flex items-end gap-2">
-          <label className="flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]">Yard
-            <input className={field} maxLength={3} value={yard} onChange={e => setYard(e.target.value)} />
-          </label>
-          <button type="button" className="h-9 rounded-lg bg-bart-600 px-4 font-semibold text-white disabled:opacity-50" disabled={busy || !yard.trim()}
-                  onClick={() => void show(yard)}>Show</button>
-        </div>
-        {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-        {report && <>
-          <p className="text-sm text-slate-600 dark:text-[#c9d6e4]">Run at {report.runTime || "-"} · {report.totalCars} cars · {report.grandTotal} in all</p>
-          {report.averageDays !== undefined && <p className="font-semibold">Average time in the shop: {time(report.averageDays, report.averageHours)}</p>}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-            <table aria-label={`Cars in ${report.shop}`} className="w-full border-collapse text-[12px]">
-              <thead><tr>{["Track", "Pos", "Car", "Status", "Date in", "Time in", "Reason", "In the shop"].map(h => <th key={h} className={th}>{h}</th>)}</tr></thead>
-              <tbody>{report.cars.map((c, i) => (
-                <tr key={i} className="even:bg-slate-50 dark:even:bg-[#0f2032]">
-                  <td className={td}>{c.track}</td><td className={td}>{c.position}</td><td className={`${td} font-mono`}>{tag(c)}</td>
-                  <td className={td}>{status(c)}</td><td className={td}>{c.dateIn}</td><td className={td}>{c.timeIn}</td>
-                  <td className={td}>{c.reason}</td><td className={td}>{time(c.elapsedDays, c.elapsedHours)}</td>
-                </tr>))}
-              </tbody>
-            </table>
-          </div>
-          {report.outOfYard.averageDays !== undefined && <p className="font-semibold">Average time out of the yard: {time(report.outOfYard.averageDays, report.outOfYard.averageHours)}</p>}
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-line-dark dark:bg-panel-dark">
-            <table aria-label={`Cars out of the yard${report.outOfYard.transferTrack ? ` (${report.outOfYard.transferTrack})` : ""}`} className="w-full border-collapse text-[12px]">
-              <thead><tr>{["From", "Track", "Pos", "Car", "Status", "Date", "Time", "Reason", "Elapsed"].map(h => <th key={h} className={th}>{h}</th>)}</tr></thead>
-              <tbody>{report.outOfYard.cars.map((c, i) => (
-                <tr key={i} className="even:bg-slate-50 dark:even:bg-[#0f2032]">
-                  <td className={td}>{c.origin}</td><td className={td}>{c.track}</td><td className={td}>{c.position}</td>
-                  <td className={`${td} font-mono`}>{tag(c)}</td><td className={td}>{status(c)}</td><td className={td}>{c.dateIn}</td>
-                  <td className={td}>{c.timeIn}</td><td className={td}>{c.reason}</td><td className={td}>{time(c.elapsedDays, c.elapsedHours, c.elapsedMinutes)}</td>
-                </tr>))}
-              </tbody>
-            </table>
-          </div>
-        </>}
-      </section>
-    </>
-  );
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text1: { value: r?.shop ?? "" }, Text2: { value: r ? runDate : "" }, Text3: { value: r?.runTime ?? "" },
+    Text4: { value: r ? String(r.totalCars) : "" }, Text5: { value: r ? shopTime(r.averageDays, r.averageHours) : "" },
+    Text7: { value: r ? String(r.grandTotal) : "" },
+    VAGen_Container_Details_DATA: { rows: (r?.cars ?? []).map(c => [c.track, String(c.position), tag(c), status(c), c.dateIn, c.timeIn,
+      shopTime(c.elapsedDays, c.elapsedHours), c.reason]), selected: [0] },
+    VAGen_Container_Details_DATA1: { rows: (r?.outOfYard.cars ?? []).map(c => [c.origin, c.track, String(c.position), tag(c), status(c), c.dateIn, c.timeIn,
+      `${c.elapsedDays ?? 0}-Day ${c.elapsedHours ?? 0}-Hrs ${c.elapsedMinutes}-Min`, c.reason]), selected: [0] },
+  }), [r, runDate]);
+
+  return <BoundScreen code="VHYT25I" widgets={widgets} busy={busy} onPress={w => { if (w === "Push_Button1") app.back(); }} />;
 }

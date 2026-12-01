@@ -1,55 +1,47 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { AppProvider } from "@/shared/lib/app-state";
+import { CLEAN_PAGES } from "@/features/screens/cleanPages";
 import { fakeMiddleware } from "@/test/fetch";
-import { StockSearchPage } from "./StockSearchPage";
+import { field, onScreen, renderScreen, rowsOf } from "@/test/screens";
 
-/* the app first checks the session ("Loading MARIS…"), then shows the page */
-const page = async () => { render(<AppProvider><StockSearchPage /></AppProvider>); await screen.findByLabelText("Description"); };
+/** the screen's Search / Clear buttons have no caption (icons): press them by their EGL name */
+const press = (w: string) => userEvent.click(document.querySelector<HTMLElement>(`.frame [data-w="${w}"]`)!);
+const base = { "GET /api/v1/auth/csrf": () => ({ status: 204 }) };
 
-describe("Stock number search (old WS17I)", () => {
-  it("searches by description and department and lists the stock numbers", async () => {
-    const mw = fakeMiddleware({ "GET /api/v1/wayside/stock-numbers": () => ({ body: { count: 1, message: null,
+describe("Search Stock No Table (old WS17I), drawn as the old screen", () => {
+  it("searches by the description (WS17A05) and lists Dept Cd / Stock No / Stock Description", async () => {
+    const mw = fakeMiddleware({ ...base, "GET /api/v1/wayside/stock-numbers": () => ({ body: { count: 1, message: null,
       stockNumbers: [{ dept: "E", stockNo: "123456789", description: "BRAKE SHOE" }] } }) });
-    await page();
-    await userEvent.type(screen.getByLabelText("Description"), "BRAKE");
-    await userEvent.type(screen.getByLabelText("Department"), "e");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    const table = await screen.findByRole("table", { name: "Stock numbers" });
-    expect(within(table).getByText("123456789")).toBeInTheDocument();
-    expect(Object.fromEntries(mw.calls("/api/v1/wayside/stock-numbers")[0].query)).toEqual({ description: "BRAKE", dept: "E" });
+    renderScreen("WS17I"); await onScreen("WS17I");
+    expect(field("Text1")).toHaveAttribute("maxLength", "10");
+    await userEvent.type(field("Text1"), "BRAKE");
+    await press("Search");
+    await waitFor(() => expect(rowsOf("Hpt_Container_Details_View1")[0]).toEqual(["E", "123456789", "BRAKE SHOE"]));
+    expect(mw.calls("/api/v1/wayside/stock-numbers")[0].query.get("description")).toBe("BRAKE");
   });
 
-  it("keeps the old field sizes: 10 characters of description, 1 of department", async () => {
-    fakeMiddleware({});
-    await page();
-    expect(screen.getByLabelText("Description")).toHaveAttribute("maxLength", "10");
-    expect(screen.getByLabelText("Department")).toHaveAttribute("maxLength", "1");
-  });
-
-  it("shows MARIS's message when nothing is found", async () => {
-    fakeMiddleware({ "GET /api/v1/wayside/stock-numbers": () => ({ body: { count: 0, stockNumbers: [], message: "STOCK NO Is Not Found" } }) });
-    await page();
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  it("shows MARIS's message when nothing is found, and the middleware's error", async () => {
+    let n = 0;
+    fakeMiddleware({ ...base, "GET /api/v1/wayside/stock-numbers": () => (n++ ? { status: 422, body: { detail: "STOCK Is Not Found" } }
+      : { body: { count: 0, stockNumbers: [], message: "STOCK NO Is Not Found" } }) });
+    renderScreen("WS17I"); await onScreen("WS17I");
+    await press("Search");
     expect(await screen.findByText("STOCK NO Is Not Found")).toBeInTheDocument();
+    await press("Search");
+    expect(await screen.findByText("STOCK Is Not Found")).toBeInTheDocument();
   });
 
-  it("shows the middleware's error", async () => {
-    fakeMiddleware({ "GET /api/v1/wayside/stock-numbers": () => ({ status: 422, body: { detail: "STOCK Is Not Found" } }) });
-    await page();
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("STOCK Is Not Found");
+  it("Clear empties the description and the list", async () => {
+    fakeMiddleware({ ...base, "GET /api/v1/wayside/stock-numbers": () => ({ body: { count: 1, message: null, stockNumbers: [{ dept: "E", stockNo: "1", description: "X" }] } }) });
+    renderScreen("WS17I"); await onScreen("WS17I");
+    await userEvent.type(field("Text1"), "X");
+    await press("Search");
+    await waitFor(() => expect(rowsOf("Hpt_Container_Details_View1")).toHaveLength(1));
+    await press("Clear");
+    expect(field("Text1")).toHaveValue("");
+    expect(rowsOf("Hpt_Container_Details_View1")).toHaveLength(0);
   });
 
-  it("Clear empties the criteria and the list", async () => {
-    fakeMiddleware({ "GET /api/v1/wayside/stock-numbers": () => ({ body: { count: 1, message: null, stockNumbers: [{ dept: "E", stockNo: "1", description: "X" }] } }) });
-    await page();
-    await userEvent.type(screen.getByLabelText("Description"), "X");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await screen.findByRole("table", { name: "Stock numbers" });
-    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(screen.getByLabelText("Description")).toHaveValue("");
-    expect(screen.queryByRole("table", { name: "Stock numbers" })).not.toBeInTheDocument();
-  });
+  it("is the page of the old screen", () => { expect(CLEAN_PAGES.WS17I).toBeDefined(); });
 });

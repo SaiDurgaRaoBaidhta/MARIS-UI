@@ -37,3 +37,10 @@ export const deleteEvent = (date: string, n: number, e: EventInput) => post<{ me
 export const fileIncident = (date: string, n: number, e: EventInput) => post<{ message: string | null }>(`${W}/events/${date}/${n}/incident`, e);
 export const symptomHistory = (symptom: string, days?: string) =>
   get<SymptomHistory>(`${W}/symptom-history/${encodeURIComponent(symptom)}${days ? `?${new URLSearchParams({ days })}` : ""}`);
+
+/* VHIE03I's own look-ups when the car or train is typed (VHIE03IS-CAR-NO: VHIE03H, VHIE03IS-CON: VHIE03G) */
+export interface InService { binDash: number; timeInService: string; dateInServiceRev: string; dateInService: string }
+export interface WorksheetConsist { consist: string; cars: string[]; inService: InService; message: string | null }
+export const worksheetConsistOfCar = (car: string) => get<WorksheetConsist>(`${W}/cars/${encodeURIComponent(car)}/consist`);
+export const worksheetConsistCars = (consist: string, date: string, inService?: InService) =>
+  post<WorksheetConsist>(`${W}/consist-cars`, { consist, date, inService: inService ?? null });

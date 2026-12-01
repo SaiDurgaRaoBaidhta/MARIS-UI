@@ -17,6 +17,8 @@ export interface MapActionsOptions {
   refresh(): void;
   /** leave the map (Return / Exit); default: back to the page before */
   exit?(): void;
+  /** Print: send the map to the browser's printer; default: nothing to print */
+  print?(): void;
 }
 
 export interface MapActions {
@@ -33,7 +35,7 @@ export interface MapActions {
   message: string;
 }
 
-export function useMapActions({ yard, shop, mode, refresh, exit }: MapActionsOptions): MapActions {
+export function useMapActions({ yard, shop, mode, refresh, exit, print }: MapActionsOptions): MapActions {
   const app = useApp();
   const legacy = MAP_SCREENS[yard]?.legacy ?? yard;
   const [move, setMove] = useState<YardMove>(NO_YARD_MOVE);
@@ -84,8 +86,10 @@ export function useMapActions({ yard, shop, mode, refresh, exit }: MapActionsOpt
 
   const onPseudo = useCallback(() => onTrack(PSEUDO_TRACK), [onTrack]);
 
-  const buttons = useMemo(() => mapButtons({ yard, shop, mode, open: app.open, refresh: again, exit: leave, maint, maintDenied, pick }),
-    [yard, shop, mode, app.open, again, leave, maint, maintDenied, pick]);
+  const printRef = useRef(print); printRef.current = print;
+  const doPrint = useCallback(() => printRef.current?.(), []);
+  const buttons = useMemo(() => mapButtons({ yard, shop, mode, open: app.open, refresh: again, print: doPrint, exit: leave, maint, maintDenied, pick }),
+    [yard, shop, mode, app.open, again, doPrint, leave, maint, maintDenied, pick]);
 
   const selection: Selection = pick
     ? { kind: "shop", track: pick.track, position: pick.position, car: pick.car }

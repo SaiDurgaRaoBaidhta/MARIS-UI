@@ -1,72 +1,88 @@
-/* Daily vehicle status (old VHDVS1I with its Next pages VHDVS2I, VHDVS3I and its printer window VHDVS4I). */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
-import { dailyStatus, dailyStatusPrinters, printDailyStatus, type DailyStatus, type LogPrinter, type StatusTable } from "./consistLogApi";
+/* Daily vehicle status, drawn as the old screens (BoundScreen): VHDVS1I (opening and Retrieve Data: VHDVS11, VHDVS03,
+ * VHDVS01 through /daily-status), its Next pages VHDVS2I and VHDVS3I (the same report's other tables) and its printer window
+ * VHDVS4I (VHDVS04). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { dailyStatus, dailyStatusPrinters, printDailyStatus, type DailyStatus } from "./consistLogApi";
+import { keeper, text } from "./bound";
+import { toIso, toMdy } from "./dates";
+import { PrinterWindow } from "./PrinterWindow";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** each screen's tables, in the order the middleware gives them */
+const TABLES: Record<string, string[]> = {
+  VHDVS1I: ["Container_Details1", "Container_Details3"],
+  VHDVS2I: ["Container_Details1", "Container_Details3"],
+  VHDVS3I: ["Container_Details1", "Container_Details3", "Container_Details2"],
+};
 
-function Table({ t }: { t: StatusTable }) {
+function tableWidgets(screen: string, r: DailyStatus | null): Record<string, BoundWidget> {
+  const w: Record<string, BoundWidget> = { Text1: { value: r?.validAsOf ?? "" }, Text2: { value: toMdy(r?.revenueDate) } };
+  const tables = (r?.tables ?? []).filter(t => t.screen === screen);
+  TABLES[screen].forEach((name, i) => {
+    const t = tables[i];
+    w[name] = { rows: (t?.rows ?? []).map(row => (t?.columns ?? []).map(c => row[c.field] == null ? "" : String(row[c.field]))), selected: [0] };
+  });
+  return w;
+}
+
+const kept = keeper<DailyStatus>();
+
+/** VHDVS1I – Daily Vehicle Status */
+export function DailyStatusPage() {
+  const app = useApp();
+  const [r, setR] = useState<DailyStatus | null>(() => kept.take());
+  const [date, setDate] = useState(() => toMdy(kept.take()?.revenueDate));
+  const [busy, setBusy] = useState(false);
+  const load = async (d?: string) => {
+    setBusy(true);
+    try { const x = await dailyStatus(d); kept.save(x); setR(x); setDate(toMdy(x.revenueDate)); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  };
+  useEffect(() => { const back = !!kept.take(); kept.settled(); if (!back) void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const widgets = useMemo(() => ({ ...tableWidgets("VHDVS1I", r), Text2: { value: date }, Push_Button4: { enabled: !!r } }), [r, date]);
   return (
-    <div className="mb-4 overflow-x-auto">
-      <table aria-label={t.title || t.screen} className="text-xs">
-        <thead><tr>{t.columns.map((c, i) => <th key={i} className="border-b border-slate-200 px-1 text-left dark:border-line-dark" title={c.field}>{c.heading}</th>)}</tr></thead>
-        <tbody>{t.rows.map((r, i) => (
-          <tr key={i}>{t.columns.map((c, j) => <td key={j} className={`px-1 ${j === 0 ? "font-semibold" : "text-right"}`}>{r[c.field] ?? ""}</td>)}</tr>))}
-        </tbody>
-      </table>
-    </div>
+    <BoundScreen code="VHDVS1I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "Text2") setDate(String(v)); }}
+      onPress={w => {
+        if (w === "Push_Button5") return void load(toIso(date) || undefined);
+        if (w === "Push_Button2") { setR(null); return; }
+        if (w === "Push_Button4" && r) return kept.leave(), app.open({ kind: "screen", key: "egl:VHDVS2I", label: "Daily Vehicle Status", params: { report: r } });
+        if (w === "Push_Button1") return kept.leave(), app.open({ kind: "screen", key: "egl:VHDVS4I", label: "Printer Selection", params: { revenueDate: toIso(r?.revenueDate ?? date) } });
+        if (w === "Push_Button3") return app.back();
+      }} />
   );
 }
 
-export function DailyStatusPage() {
+/** VHDVS2I – the cars returned to service and the availability gain / loss per yard */
+export function DailyStatusPage2() {
   const app = useApp();
-  const [report, setReport] = useState<DailyStatus | null>(null);
-  const [date, setDate] = useState("");
-  const [printer, setPrinter] = useState("");
-  const [printerList, setPrinterList] = useState<LogPrinter[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true); setError("");
-    try { await f(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  useEffect(() => {
-    void run(async () => setReport(await dailyStatus()));
-    dailyStatusPrinters().then(setPrinterList).catch(() => setPrinterList([]));
-  }, []);
-
-  const retrieve = () => run(async () => setReport(await dailyStatus(date || undefined)));
-  const print = () => run(async () => app.toast((await printDailyStatus(date, printer)).message, "ok"));
+  const { report = null } = usePageParams<{ report: DailyStatus | null }>();
   const g = report?.gains;
+  const widgets: Record<string, BoundWidget> = {
+    ...tableWidgets("VHDVS2I", report),
+    Text4: { value: g ? String(g.concord) : "" }, Text5: { value: g ? String(g.dalyCity) : "" }, Text7: { value: g ? String(g.hayward) : "" },
+    Text6: { value: g ? String(g.richmond) : "" }, Text3: { value: g ? String(g.total) : "" },
+  };
   return (
-    <>
-      <PageHead title="Daily Vehicle Status" code="VHDVS1I" />
-      <section aria-label="Criteria" className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-        <div className="flex flex-wrap items-end gap-4">
-          <p className="text-sm">Valid As Of: {report?.validAsOf} · Revenue Date: {report?.revenueDate}</p>
-          <label className={label}>Revenue Date<input className={field} type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy} onClick={retrieve}>Retrieve Data</button>
-          <label className={label}>Printer
-            <select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-              <option value="">Choose a printer for Hard Copy</option>
-              {printerList.map(p => <option key={p.vtamName} value={p.vtamName}>{p.name} ({p.vtamName})</option>)}
-            </select>
-          </label>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy || !printer} onClick={print}>Hard Copy</button>
-        </div>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-      </section>
-      {report && ["VHDVS1I", "VHDVS2I", "VHDVS3I"].map(s => (
-        <section key={s} aria-label={s} className="mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark">
-          {report.tables.filter(t => t.screen === s).map((t, i) => <Table key={i} t={t} />)}
-          {s === "VHDVS2I" && g && (
-            <p className="text-sm">Gain/Loss: Concord {g.concord} · Daly City {g.dalyCity} · Hayward {g.hayward} · Richmond {g.richmond} · Availability {g.total}</p>)}
-        </section>))}
-    </>
+    <BoundScreen code="VHDVS2I" widgets={widgets}
+      onPress={w => {
+        if (w === "Push_Button4") return app.open({ kind: "screen", key: "egl:VHDVS3I", label: "Daily Vehicle Status", params: { report } });
+        if (w === "Push_Button3") return app.back();
+      }} />
   );
+}
+
+/** VHDVS3I – the out of service reasons and the fleet */
+export function DailyStatusPage3() {
+  const app = useApp();
+  const { report = null } = usePageParams<{ report: DailyStatus | null }>();
+  // Print: the old screen wires nothing to it
+  return <BoundScreen code="VHDVS3I" widgets={tableWidgets("VHDVS3I", report)} onPress={w => { if (w === "Push_Button3") app.back(); }} />;
+}
+
+/** VHDVS4I – the daily status's printer window (VHDVS04) */
+export function DailyStatusPrintPage() {
+  const { revenueDate = "" } = usePageParams<{ revenueDate: string }>();
+  return <PrinterWindow code="VHDVS4I" load={() => dailyStatusPrinters().then(l => l.map(p => ({ description: p.name, vtam: p.vtamName })))}
+    submit={p => printDailyStatus(revenueDate, p)} submitted="The report is sumitted, please go to your local printer to pick up your report" />;
 }

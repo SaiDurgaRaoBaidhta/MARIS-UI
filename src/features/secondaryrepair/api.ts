@@ -4,10 +4,11 @@ import { get, post } from "@/shared/api/client";
 export interface Code { code: string; description: string }
 export interface StockJob { job: string; doc: number; serialNo: string; quantityIn: number; from: string; workType: string; dateIn: string; carOrEquipment: string; area: string; status: string; dateOut: string }
 export interface StockInquiry { stockNo: string; description: string; count: number; totalQuantityIn: number; jobs: StockJob[]; note: string | null; message: string | null }
-export interface SubJob { doc: number; stockNo: string; serialNo: string; faultCode: string; quantityIn: number; quantityOut: number; quantityScrapped: number; dateIn: string; dateOut: string; area: string; workType: string; status: string }
+export interface SubJob { doc: number; stockNo: string; serialNo: string; faultCode: string; quantityIn: number; quantityOut: number; quantityScrapped: number; dateIn: string; dateOut: string; area: string; workType: string; status: string;
+  diagnosticWorkType?: string; qaInspector?: string; dateToVendor?: string; vendor?: string; warrantyTime?: string; longTermStorage?: string }
 export interface Job { job: string; status: string; car: string; dept: string; equipmentType: string; equipmentLocation: string; equipmentId: string; incident: string; printControlNo: string; openDocs: number; count: number; subJobs: SubJob[] }
 export interface Repair { doc: number; component: string; faultCode: string; count: number; serialNo: string; stockNo: string }
-export interface Labor { doc: number; date: string; employee: string; position: string; hours: number; shift: string; workFunction: string; workOrder: string }
+export interface Labor { doc: number; date: string; employee: string; position: string; hours: number; shift: string; workFunction: string; workOrder: string; workElement?: string; functionCode?: string }
 export interface SubJobDetails { job: string; doc: number; narrative: string[]; repairNarrative: string[]; repairs: Repair[]; labor: Labor[] }
 export interface Printer { description: string; vtam: string }
 

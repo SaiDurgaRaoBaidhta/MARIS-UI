@@ -1,163 +1,133 @@
-/* Vehicle maintenance read-only pages: incident narrative (old VHNAR02I), vehicle event report (VHVM12I), car event report (VHVM13i). */
-import { useEffect, useState, type ReactNode } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
-import { useApp } from "@/shared/lib/app-state";
-import { narrative, printCarEvents, printEvents, reportOptions, type Narrative, type ReportOptions } from "./api";
+/* Vehicle maintenance read-only windows on the clean API (/api/v1/vehicle-maintenance), drawn as the old screens (BoundScreen)
+ * with their widgets bound by their EGL names (tools/egl-connections.mjs VHNAR02I VHVM12I VHVM13I): an incident's narrative
+ * (VHNAR02I: VHNARX), the vehicle event report's printer selection (VHVM12I: WS70A01, VHVM12A) and the MOD batch parameters
+ * (VHVM13i: WS70A01, VHVM13B, VHVM13A). */
+import { useEffect, useState } from "react";
+import { BoundScreen } from "@/features/screens/BoundScreen";
+import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { narrative, printCarEvents, printEvents, reportOptions, type EventsPrint, type Narrative, type ReportOptions } from "./api";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const pad = (n: number) => String(n).padStart(2, "0");
+/** MARIS's screen date (MM-DD-YYYY) */
+const mdy = (d: Date) => `${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${d.getFullYear()}`;
+/** the API's date (yyyy-MM-dd) from a screen date; other text is sent as typed */
+const iso = (s: string) => { const m = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(s.trim()); return m ? `${m[3]}-${m[1]}-${m[2]}` : s.trim(); };
+/** a drop-down's "nothing" entries */
+const val = (s: string) => /^-+( Select -+)?$/.test(s.trim()) ? "" : s.trim();
 
-function Alert({ text }: { text: string }) {
-  return text ? <p role="alert" className="mt-3 whitespace-pre-line rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{text}</p> : null;
-}
+let optionsOnce: Promise<ReportOptions> | null = null;
+const options = () => optionsOnce ??= reportOptions().catch(e => { optionsOnce = null; throw e; });
 
-function Text({ name, value, set, type = "text", max }: { name: string; value: string; set: (v: string) => void; type?: string; max?: number }) {
-  return <label className={label}>{name}<input className={field} type={type} value={value} maxLength={max} onChange={e => set(e.target.value)} /></label>;
-}
-
-function Choice({ name, value, set, items, blank }: { name: string; value: string; set: (v: string) => void; items: string[]; blank: string }) {
-  return (
-    <label className={label}>{name}
-      <select className={field} value={value} onChange={e => set(e.target.value)}>
-        <option value="">{blank}</option>
-        {items.map(i => <option key={i} value={i}>{i}</option>)}
-      </select>
-    </label>
-  );
-}
-
-function PrinterChoice({ value, set, options }: { value: string; set: (v: string) => void; options: ReportOptions }) {
-  return (
-    <label className={label}>Select Printer
-      <select className={field} value={value} onChange={e => set(e.target.value)}>
-        <option value="">Choose a printer</option>
-        {options.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}
-      </select>
-    </label>
-  );
-}
-
-/** the choices both report pages need; the page waits for them like the old screens' start-up */
-function useOptions() {
-  const [options, setOptions] = useState<ReportOptions | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => { reportOptions().then(setOptions).catch(e => setError(message(e))); }, []);
-  return { options, error };
-}
-
-function Loading({ title, code, error }: { title: string; code: string; error: string }): ReactNode {
-  return <><PageHead title={title} code={code} />
-    {error ? <p role="alert" className="m-2 rounded-lg bg-red-50 px-3 py-2 text-red-800">{error}</p> : <p role="status" className="p-8 text-slate-500">Loading…</p>}</>;
-}
-
-/** old VHNAR02I: an incident's narrative lines */
-export function IncidentNarrativePage() {
-  const [incident, setIncident] = useState("");
-  const [result, setResult] = useState<Narrative | null>(null);
-  const [error, setError] = useState("");
+/** VHNAR02I – Incident Narrative Display: the incident the opening screen promoted (VHNAR02IW-PASSVAL.INCD-NO) */
+export function IncidentNarrativePage({ incdNo }: { incdNo?: string }) {
+  const app = useApp();
+  const p = usePageParams<{ incdNo: string; incident: string }>();
+  const incident = String(incdNo ?? p.incdNo ?? p.incident ?? "").trim();
+  const [n, setN] = useState<Narrative | null>(null);
   const [busy, setBusy] = useState(false);
-  const show = async () => {
-    setBusy(true); setError(""); setResult(null);
-    try { setResult(await narrative(incident.trim())); } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  return (
-    <>
-      <PageHead title="Incident Narrative" code="VHNAR02I" />
-      <section aria-label="Criteria" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <Text name="Incident No" value={incident} set={setIncident} max={8} />
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !incident.trim()} onClick={show}>Show</button>
-        </div>
-        <Alert text={error} />
-      </section>
-      {result && (
-        <section aria-label="Narrative" className={panel}>
-          {result.lines.length ? <pre className="whitespace-pre-wrap font-mono text-[13px]">{result.lines.join("\n")}</pre>
-            : <p className="text-slate-500">No narrative for incident {result.incident}.</p>}
-        </section>)}
-    </>
-  );
+  // VHNAR02IS-RETNARR (VHNARX) on opening
+  useEffect(() => {
+    if (!incident) return;
+    setBusy(true);
+    narrative(incident).then(setN).catch(e => app.toast(text(e), "err")).finally(() => setBusy(false));
+  }, [incident]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return <BoundScreen code="VHNAR02I" busy={busy} onPress={w => { if (w === "pbtReturn") app.back(); }} widgets={{
+    txtIncdNo: { value: incident }, cntIncdNarr: { rows: (n?.lines ?? []).map(l => [l]) },
+  }} />;
 }
 
-/** old VHVM12I: print the vehicle event report */
+type EventCriteria = Omit<EventsPrint, "printer">;
+const NO_EVENTS: EventCriteria = { dateFrom: "", dateTo: "", car: "", carType: "", homeYard: "", eventType: "", eventSubType: "", eventStatus: "", location: "",
+  trackingRefNo: "", sortOrder: "" };
+
+/** VHVM12I – Printer Selection for the vehicle event report: the criteria the tracking screen passed (VHVM12IW-PASS-DATA) */
 export function VehicleEventReportPage() {
   const app = useApp();
-  const { options, error: loadError } = useOptions();
-  const empty = { dateFrom: "", dateTo: "", car: "", carType: "", homeYard: "", eventType: "", eventSubType: "", eventStatus: "", location: "", trackingRefNo: "", sortOrder: "", printer: "" };
-  const [c, setC] = useState(empty);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof empty) => (v: string) => setC(x => ({ ...x, [k]: v }));
-  const submit = async () => {
-    setBusy(true); setError("");
-    try { app.toast((await printEvents(c)).message, "ok"); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  const pass = usePageParams<{ print: Partial<EventCriteria>; criteria: Partial<EventCriteria> }>();
+  const given = pass.print ?? pass.criteria;   // VHVM11I's Print passes its criteria as params.print
+  const start = () => {
+    const today = new Date(), from = new Date(today); from.setDate(from.getDate() - 90);
+    return { ...NO_EVENTS, dateFrom: mdy(from), dateTo: mdy(today), ...given };
   };
-  if (!options) return <Loading title="Vehicle Event Report" code="VHVM12I" error={loadError} />;
+  const [c, setC] = useState<EventCriteria>(start);
+  const [o, setO] = useState<ReportOptions | null>(null);
+  const [printer, setPrinter] = useState(0);
+  const [busy, setBusy] = useState(false);
+  // VHVM12I-BEGIN: the printers (WS70A01)
+  useEffect(() => { options().then(setO).catch(e => app.toast(text(e), "err")); }, [app]);
+  const printers = o?.printers ?? [];
+  /** VHVM12IS-SUBMIT (VHVM12A); the prompt's OK deselects the printer */
+  const submit = async () => {
+    const p = printers[printer - 1]; if (!p) return;
+    setBusy(true);
+    try {
+      const r = await printEvents({ ...c, dateFrom: iso(c.dateFrom), dateTo: iso(c.dateTo), printer: p.vtam });
+      await app.info(r.message, "Information Message");
+      setPrinter(0);
+    } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
+  };
   return (
-    <>
-      <PageHead title="Vehicle Event Report" code="VHVM12I" />
-      <section aria-label="Criteria" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <Text name="From Date" type="date" value={c.dateFrom} set={set("dateFrom")} />
-          <Text name="To Date" type="date" value={c.dateTo} set={set("dateTo")} />
-          <Text name="Car No" value={c.car} set={set("car")} max={4} />
-          <Choice name="Stk/Mod" value={c.carType} set={set("carType")} items={options.carTypes} blank="Any" />
-          <Text name="Cur Loc" value={c.location} set={set("location")} max={4} />
-          <Choice name="Home Yrd" value={c.homeYard} set={set("homeYard")} items={options.homeYards} blank="Any" />
-          <Choice name="Event Type" value={c.eventType} set={set("eventType")} items={options.eventTypes} blank="Any" />
-          <Text name="Event Sub-Type" value={c.eventSubType} set={set("eventSubType")} max={1} />
-          <Text name="Event Stat" value={c.eventStatus} set={set("eventStatus")} max={6} />
-          <PrinterChoice value={c.printer} set={set("printer")} options={options} />
-        </div>
-        <div className="mt-4 flex gap-3">
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !c.printer} onClick={submit}>Hard Copy</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={() => { setC(empty); setError(""); }}>Clear</button>
-        </div>
-        <Alert text={error} />
-      </section>
-    </>
+    <BoundScreen code="VHVM12I" busy={busy} widgets={{
+      Text1: { value: c.dateFrom }, Text2: { value: c.dateTo },
+      // the criteria are shown, not changed (aboutToOpenWidget disables them)
+      Text6: { value: c.car, enabled: false }, Text31: { value: c.eventType, enabled: false }, Text3: { value: c.eventSubType }, Text4: { value: c.eventStatus, enabled: false },
+      Text81: { value: c.trackingRefNo, enabled: false }, Text7: { value: c.location, enabled: false }, Text8: { value: c.homeYard, enabled: false },
+      Container_Details1: { rows: printers.map(p => [p.description, p.vtam]), selected: [printer] },
+      Push_Button2: { enabled: printer > 0 },   // VHVM12IS-HARD-COPY: ENABLE-HARD / DISABLE-HARD
+    }}
+      onChange={(w, v) => { if (w === "Text1") setC(x => ({ ...x, dateFrom: String(v) })); if (w === "Text2") setC(x => ({ ...x, dateTo: String(v) })); }}
+      onSelect={(w, i) => { if (w === "Container_Details1") setPrinter(i); }}
+      onPress={w => {
+        if (w === "Push_Button2") return void submit();
+        if (w === "Push_Button4") return setPrinter(0);
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }
 
-/** old VHVM13i: submit the batch parameters of the car event (MOD) report */
+const STATS = ["--", "ALL", "OPEN", "CLOSED"];
+interface ModCriteria { carType: string; date: string; eventType: number; eventStatus: string; trackingRefNo: string; comments: string; homeYard: string }
+
+/** VHVM13i – Add Mods: submit the batch parameters of the MOD event report */
 export function CarEventReportPage() {
   const app = useApp();
-  const { options, error: loadError } = useOptions();
-  const today = new Date().toISOString().slice(0, 10);                  // the old screen starts with today's date
-  const empty = { carType: "", date: today, eventType: "", eventStatus: "", trackingRefNo: "", comments: "", homeYard: "", printer: "" };
-  const [c, setC] = useState(empty);
-  const [error, setError] = useState("");
+  // VHVM13IS-INIT: today's date; openedWidget: the second event type, the third status (OPEN)
+  const fresh = (): ModCriteria => ({ carType: "", date: mdy(new Date()), eventType: 2, eventStatus: STATS[2], trackingRefNo: "", comments: "", homeYard: "" });
+  const [c, setC] = useState<ModCriteria>(fresh);
+  const [o, setO] = useState<ReportOptions | null>(null);
+  const [printer, setPrinter] = useState(0);
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof empty) => (v: string) => setC(x => ({ ...x, [k]: v }));
+  // VHVM13I-BEGIN: the printers (WS70A01) and the event types (VHVM13B)
+  useEffect(() => { options().then(setO).catch(e => app.toast(text(e), "err")); }, [app]);
+  const printers = o?.printers ?? [], events = o?.eventTypes ?? [];
+  /** VHVM13IS-SUBMIT (VHVM13A): car type, date, tracking ref no and comment are needed (the old MISSING-… prompts) */
   const submit = async () => {
-    setBusy(true); setError("");
-    try { app.toast((await printCarEvents(c)).message, "ok"); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+    const p = printers[printer - 1]; if (!p) return;
+    setBusy(true);
+    try {
+      const r = await printCarEvents({ carType: val(c.carType), date: iso(c.date), eventType: val(events[c.eventType - 1] ?? ""), eventStatus: val(c.eventStatus),
+        trackingRefNo: c.trackingRefNo.trim(), comments: c.comments, homeYard: val(c.homeYard), printer: p.vtam });
+      await app.info(r.message, "Information Message");
+      setPrinter(0);
+    } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };
-  if (!options) return <Loading title="Car Event Report" code="VHVM13i" error={loadError} />;
+  const field: Record<string, keyof ModCriteria> = { "Drop-down_List1": "carType", "Drop-down_List3": "eventStatus", "Drop-down_List4": "homeYard",
+    Text4: "date", Text7: "trackingRefNo", Text1: "comments" };
   return (
-    <>
-      <PageHead title="Car Event Report" code="VHVM13i" />
-      <section aria-label="Criteria" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <Choice name="Car Types" value={c.carType} set={set("carType")} items={options.carTypes} blank="Choose a car type" />
-          <Text name="Date Initialized" type="date" value={c.date} set={set("date")} />
-          <Choice name="Event Type" value={c.eventType} set={set("eventType")} items={options.eventTypes} blank="Any" />
-          <Choice name="Home Yard" value={c.homeYard} set={set("homeYard")} items={options.homeYards} blank="Any" />
-          <Text name="Tracking Ref No" value={c.trackingRefNo} set={set("trackingRefNo")} max={9} />
-          <PrinterChoice value={c.printer} set={set("printer")} options={options} />
-        </div>
-        <label className={`${label} mt-4`}>Comment:
-          <textarea className={`${field} h-20 py-1`} value={c.comments} maxLength={200} onChange={e => set("comments")(e.target.value)} />
-        </label>
-        <div className="mt-4 flex gap-3">
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={busy || !c.printer} onClick={submit}>Submit</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={() => { setC(empty); setError(""); }}>Clear</button>
-        </div>
-        <Alert text={error} />
-      </section>
-    </>
+    <BoundScreen code="VHVM13i" busy={busy} widgets={{
+      "Drop-down_List1": { value: c.carType }, "Drop-down_List3": { value: c.eventStatus }, "Drop-down_List4": { value: c.homeYard },
+      "Drop-down_List2": { items: events, selected: [events.length ? Math.min(c.eventType, events.length) : 0] },
+      Text4: { value: c.date }, Text7: { value: c.trackingRefNo }, Text1: { value: c.comments },
+      Container_Details1: { rows: printers.map(p => [p.description, p.vtam]), selected: [printer] },
+      Push_Button2: { enabled: printer > 0 },
+    }}
+      onChange={(w, v) => { const k = field[w]; if (k) setC(x => ({ ...x, [k]: k === "trackingRefNo" ? String(v).toUpperCase() : String(v) })); }}
+      onSelect={(w, i) => { if (w === "Container_Details1") setPrinter(i); if (w === "Drop-down_List2") setC(x => ({ ...x, eventType: i })); }}
+      onPress={w => {
+        if (w === "Push_Button2") return void submit();
+        if (w === "Push_Button4") { setC({ ...fresh(), eventType: 0 }); setPrinter(0); return; }   // Clear: no event type
+        if (w === "Push_Button1") return app.back();
+      }} />
   );
 }

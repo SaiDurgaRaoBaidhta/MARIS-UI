@@ -1,17 +1,28 @@
-export type Toast = { id: number; msg: string; kind: "info" | "ok" | "err" };
+import { useEffect, useState } from "react";
 
-/** message cards at the top right (the screens' message lines show here) */
+export type Toast = { id: number; msg: string; kind?: "info" | "ok" | "err" };
+
+/** blue (info), green (ok) or orange (warn): from the wording when the caller does not say, as the reference does */
+const look = (t: Toast) => t.kind === "err" ? "warn" : t.kind === "ok" ? "ok" : t.kind === "info" ? "info"
+  : /invalid|error|not |cannot|can't|failed|must|select |enter |no .* found/i.test(t.msg) ? "warn"
+  : /^(done|record|saved|deleted|refreshed|added|updated|created)\b/i.test(t.msg) ? "ok" : "info";
+
+/** the message card of the reference (.toast): one at a time, the newest; it goes after a few seconds or with its × */
 export function Toasts({ toasts }: { toasts: Toast[] }) {
+  const t = toasts[toasts.length - 1];
+  const [shown, setShown] = useState<number | null>(null);
+  useEffect(() => {
+    if (!t) return;
+    setShown(null);
+    const a = requestAnimationFrame(() => setShown(t.id));
+    const h = setTimeout(() => setShown(s => s === t.id ? null : s), Math.min(8000, 3500 + t.msg.length * 25));
+    return () => { cancelAnimationFrame(a); clearTimeout(h); };
+  }, [t]);
+  if (!t) return null;
   return (
-    <div className="no-print pointer-events-none fixed right-6 top-20 z-[9000] flex w-[360px] max-w-[calc(100vw-32px)] flex-col gap-2" aria-live="polite">
-        {toasts.map(t => (
-          <div key={t.id} role="status"
-            className={`animate-toast-in pointer-events-auto rounded-xl border bg-white/95 px-4 py-3 text-[13px] text-slate-800 shadow-[0_18px_40px_-20px_rgba(11,37,69,.5)] backdrop-blur dark:bg-panel-dark/95 dark:text-ink-dark
-              ${t.kind === "err" ? "border-red-200 dark:border-red-900" : t.kind === "ok" ? "border-emerald-200 dark:border-emerald-900" : "border-sky-2 dark:border-line-dark"}`}>
-            <span className={`mr-2 inline-block size-2 rounded-full ${t.kind === "err" ? "bg-red-500" : t.kind === "ok" ? "bg-emerald-500" : "bg-bart"}`} />
-            {t.msg}
-          </div>
-        ))}
-      </div>
+    <div className={`toast t-${look(t)}${shown === t.id ? " show" : ""}`} role="status" aria-live="polite">
+      <span className="t-ic" /><span className="t-tx">{t.msg}</span>
+      <button type="button" className="t-x" aria-label="Close" onClick={() => setShown(null)}>&times;</button>
+    </div>
   );
 }

@@ -1,196 +1,173 @@
-/* Vehicle queries: consist orientation report (old VHCO01I), D and C sheet reprint (VHDC01I), SCRAM report (VHSCM1I)
- * and car status change (VHCHG1I). Texts, choices and messages come from the middleware (the old screens). */
-import { useEffect, useState, type ReactNode } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* Vehicle queries drawn as the old screens (BoundScreen): consist orientation report (VHCO01I), D and C sheet reprint
+ * (VHDC01I), SCRAM report (VHSCM1I) and car status change (VHCHG1I). Texts, choices and messages come from the middleware. */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import {
   carStatus, changeCarStatus, dncOptions, orientationOptions, printDnc, printOrientation, scramOptions, scramReport, statusChangeOptions,
   type CarStatus, type DncOptions, type OrientationOptions, type ScramOptions, type ScramReport, type StatusChangeOptions,
 } from "./miscApi";
+import { at, pick, text } from "./bound";
+import { toIso, toMdy } from "./dates";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const primary = `${button} bg-bart-600 text-white`;
-const secondary = `${button} border border-slate-300 dark:border-line-dark`;
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function useRun() {
+function useBusy() {
+  const app = useApp();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const run = async (f: () => Promise<void>) => {
-    setBusy(true); setError("");
-    try { await f(); } catch (e) { setError(text(e)); } finally { setBusy(false); }
-  };
-  return { busy, error, setError, run };
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  return { app, busy, run };
 }
 
-const Alert = ({ children }: { children: ReactNode }) =>
-  <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{children}</p>;
-
-/** VHCO01I: consist range and revenue dates, printed by VHCO011 */
+/** VHCO01I – Consist Orientation Criteria: consist range and revenue dates (VHCO1I-REV-DATE2: VHHPMA3, VHSV011), the
+ * printers (WS70A01); Print (VHCO011) once a printer is picked */
 export function ConsistOrientationPage() {
-  const app = useApp();
-  const { busy, error, run } = useRun();
+  const { app, busy, run } = useBusy();
   const [o, setO] = useState<OrientationOptions | null>(null);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [printer, setPrinter] = useState("");
-  const load = () => orientationOptions().then(x => { setO(x); setFromDate(x.fromDate); setToDate(x.toDate); }).catch(() => setO(null));
-  useEffect(() => { load(); }, []);
-  const print = () => run(async () => app.toast((await printOrientation({ from: from.trim(), to: to.trim(), fromDate, toDate, printer })).message, "ok"));
-  const clear = () => { setFrom(""); setTo(""); setPrinter(""); load(); };
+  const [f, setF] = useState({ from: "", to: "", fromDate: "", toDate: "" });
+  const [sel, setSel] = useState(0);
+  const load = () => orientationOptions().then(x => { setO(x); setF({ from: "", to: "", fromDate: toMdy(x.fromDate), toDate: toMdy(x.toDate) }); }).catch(e => app.toast(text(e), "err"));
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const printers = o?.printers ?? [];
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    txtFromdate: { value: f.from }, txtTodate: { value: f.to }, Text2: { value: f.fromDate }, Text3: { value: f.toDate },
+    Container_Details1: { rows: printers.map(p => [p.description, p.vtam]), selected: [sel] },
+    pbtHardcopy: { enabled: sel > 0 && !busy },
+  }), [f, printers, sel, busy]);
+  const F: Record<string, keyof typeof f> = { txtFromdate: "from", txtTodate: "to", Text2: "fromDate", Text3: "toDate" };
   return (
-    <>
-      <PageHead title="Consist Orientation Report" code="VHCO01I" />
-      <section aria-label="Criteria" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Consist No. From<input className={`${field} w-24`} value={from} maxLength={3} placeholder={o?.all} onChange={e => setFrom(e.target.value)} /></label>
-          <label className={label}>Consist No. To<input className={`${field} w-24`} value={to} maxLength={3} onChange={e => setTo(e.target.value)} /></label>
-          <label className={label}>From Date<input className={field} type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} /></label>
-          <label className={label}>To Date<input className={field} type="date" value={toDate} onChange={e => setToDate(e.target.value)} /></label>
-          <label className={label}>Printer
-            <select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-              <option value="">Choose a printer</option>
-              {o?.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.description} ({p.vtam})</option>)}
-            </select>
-          </label>
-          <button type="button" className={primary} disabled={busy || !printer} onClick={print}>Print</button>
-          <button type="button" className={secondary} onClick={clear}>Clear</button>
-        </div>
-        {error && <Alert>{error}</Alert>}
-      </section>
-    </>
+    <BoundScreen code="VHCO01I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setF(x => ({ ...x, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (w === "Container_Details1") setSel(i); }}
+      onPress={w => {
+        if (w === "pbtHardcopy") return void run(async () => {
+          const p = printers[sel - 1]; if (!p) return;
+          const r = await printOrientation({ from: f.from.trim(), to: f.to.trim(), fromDate: toIso(f.fromDate), toDate: toIso(f.toDate), printer: p.vtam });
+          setSel(0);
+          await app.info(r.message || "The report is submited, please go to your local printer to pick up your report", "Information Message");
+        });
+        if (w === "Push_Button1") { setSel(0); void load(); return; }
+        if (w === "pbtMainmenu") return app.back();
+      }} />
   );
 }
 
-/** VHDC01I: a blank D and C sheet, or a car's / incident's sheet */
+/** VHDC01I – Reprint D & C Sheet: a blank form (Y/N) or a car's / incident's sheet; OK (VHDC012, PRINTBLANKDNC / VHDC013,
+ * PRINTDNC) once a printer is picked (VHDC01IS-HARD-COPY), then cleared */
 export function DncSheetPage() {
-  const app = useApp();
-  const { busy, error, run } = useRun();
+  const { app, busy, run } = useBusy();
   const [o, setO] = useState<DncOptions | null>(null);
-  const [blank, setBlank] = useState("");
-  const [car, setCar] = useState("");
-  const [incident, setIncident] = useState("");
-  const [printer, setPrinter] = useState("");
-  useEffect(() => { dncOptions().then(x => { setO(x); setBlank(x.no); }).catch(() => setO(null)); }, []);
-  const clear = () => { setBlank(o?.no ?? ""); setCar(""); setIncident(""); };
-  const ok = () => run(async () => { app.toast((await printDnc({ blankForm: blank, car: car.trim(), incident: incident.trim(), printer })).message, "ok"); clear(); });
+  const [f, setF] = useState({ blank: "N", car: "", incident: "" });
+  const [sel, setSel] = useState(0);
+  useEffect(() => { dncOptions().then(x => { setO(x); setF(v => ({ ...v, blank: x.no })); }).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const printers = o?.printers ?? [];
+  const clear = () => { setF({ blank: o?.no ?? "N", car: "", incident: "" }); setSel(0); };
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text1: { value: f.blank }, Text2: { value: f.car }, Text3: { value: f.incident },
+    Container_Details1: { rows: printers.map(p => [p.location, p.vtam]), selected: [sel] },
+    Push_Button1: { enabled: sel > 0 && !busy },
+  }), [f, printers, sel, busy]);
+  const F: Record<string, keyof typeof f> = { Text1: "blank", Text2: "car", Text3: "incident" };
   return (
-    <>
-      <PageHead title="Reprint D & C Sheet" code="VHDC01I" />
-      <section aria-label="Sheet" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Print Blank Form ({o?.yes}/{o?.no})<input className={`${field} w-16`} value={blank} maxLength={1} onChange={e => setBlank(e.target.value)} /></label>
-          <label className={label}>Print Form for Car<input className={`${field} w-24`} value={car} maxLength={4} onChange={e => setCar(e.target.value)} /></label>
-          <label className={label}>Incident<input className={`${field} w-32`} value={incident} maxLength={8} onChange={e => setIncident(e.target.value)} /></label>
-          <label className={label}>Printer
-            <select className={field} value={printer} onChange={e => setPrinter(e.target.value)}>
-              <option value="">Select Printer</option>
-              {o?.printers.map(p => <option key={p.vtam} value={p.vtam}>{p.location} ({p.vtam})</option>)}
-            </select>
-          </label>
-          <button type="button" className={primary} disabled={busy || !printer} onClick={ok}>OK</button>
-          <button type="button" className={secondary} onClick={clear}>Clear</button>
-        </div>
-        {error && <Alert>{error}</Alert>}
-      </section>
-    </>
+    <BoundScreen code="VHDC01I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setF(x => ({ ...x, [F[w]]: String(v) })); }}
+      onSelect={(w, i) => { if (w === "Container_Details1") setSel(i); }}
+      onPress={w => {
+        if (w === "Push_Button1") return void run(async () => {
+          const p = printers[sel - 1]; if (!p) return;
+          setSel(0);   // VHDC01I-VALIDATE: the printer deselected, OK off
+          const r = await printDnc({ blankForm: f.blank.trim(), car: f.car.trim(), incident: f.incident.trim(), printer: p.vtam });
+          await app.info(r.message || "You are printing the D and C sheet now, Please pick up it from your selected printer.", "Information Message");
+          clear();
+        });
+        if (w === "Push_Button2") return clear();
+        if (w === "Push_Button3") { clear(); return app.back(); }
+      }} />
   );
 }
 
-/** VHSCM1I: cars each home yard provides for the four yards, one home yard at a time (Prv / Nxt) */
+/** VHSCM1I – SCRAM Report: schedule day and time (VHSCM1IS-CLEAR: VHXREVA, VHSCM1A), List Details (VHSCM1B) shows a home
+ * yard at a time with Prv / Nxt and the totals per yard provided for */
 export function ScramPage() {
-  const { busy, error, run } = useRun();
-  const [o, setO] = useState<ScramOptions | null>(null);
+  const { app, busy, run } = useBusy();
+  const [, setO] = useState<ScramOptions | null>(null);
   const [day, setDay] = useState("");
   const [time, setTime] = useState("");
   const [report, setReport] = useState<ScramReport | null>(null);
-  const [at, setAt] = useState(0);
-  const load = () => scramOptions().then(x => { setO(x); setDay(x.day); setTime(x.time); }).catch(() => setO(null));
-  useEffect(() => { load(); }, []);
-  const list = () => run(async () => { setReport(null); setAt(0); setReport(await scramReport(day.trim(), time.trim())); });
-  const clear = () => { setReport(null); setAt(0); load(); };
-  const yard = report?.yards[at];
+  const [yi, setYi] = useState(0);
+  const load = () => scramOptions().then(x => { setO(x); setDay(x.day); setTime(x.time); }).catch(e => app.toast(text(e), "err"));
+  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const yards = report?.yards ?? [];
+  const yard = yards[yi];
+  const show = (i: number) => { setYi(i); const m = yards[i]?.message; if (m) app.toast(m); };
+  const widgets = useMemo<Record<string, BoundWidget>>(() => {
+    const w: Record<string, BoundWidget> = {
+      txtDay: { value: day }, txtTime: { value: time },
+      cntScram: { rows: (yard?.rows ?? []).map(r => [r.homeYard, ...r.cells.map(String)]), selected: [0] },
+      pbtPrv: { enabled: !!report && yi > 0 }, pbtNxt: { enabled: !!report && yi < yards.length - 1 },
+    };
+    for (let k = 0; k < 4; k++) {
+      const t = yard?.totals[k];
+      w[`txtSched${k + 1}`] = { value: t ? String(t.scheduled) : "" };
+      w[`txtActual${k + 1}`] = { value: t ? String(t.actual) : "" };
+      w[`txtDiff${k + 1}`] = { value: t ? String(t.difference) : "" };
+    }
+    return w;
+  }, [day, time, yard, report, yi, yards.length]);
   return (
-    <>
-      <PageHead title="SCRAM Report" code="VHSCM1I" />
-      <section aria-label="Criteria" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Schedule DAY ({o?.days.join(" / ")})<input className={`${field} w-20`} value={day} maxLength={2} onChange={e => setDay(e.target.value)} /></label>
-          <label className={label}>Schedule TIME ({o?.times.join(" / ")})<input className={`${field} w-20`} value={time} maxLength={2} onChange={e => setTime(e.target.value)} /></label>
-          <button type="button" className={primary} disabled={busy} onClick={list}>List Details</button>
-          <button type="button" className={secondary} onClick={clear}>Clear</button>
-        </div>
-        {error && <Alert>{error}</Alert>}
-      </section>
-      {yard && o && (
-        <section aria-label="SCRAM" className={`${panel} overflow-x-auto`}>
-          <div className="mb-2 flex items-center gap-3">
-            <button type="button" className={secondary} disabled={at === 0} onClick={() => setAt(at - 1)}>Prv</button>
-            <span className="font-semibold">{o.homeYardHeading}: {yard.homeYard}</span>
-            <button type="button" className={secondary} disabled={at >= report!.yards.length - 1} onClick={() => setAt(at + 1)}>Nxt</button>
-          </div>
-          {yard.message && <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{yard.message}</p>}
-          <table className="text-sm">
-            <thead>
-              <tr><th />{o.groups.map(g => <th key={g} colSpan={3} className="px-2 text-center">{g}</th>)}</tr>
-              <tr><th className="px-2 text-left">{o.homeYardHeading}</th>{o.groups.flatMap(g => o.columns.map(c => <th key={g + c} className="px-2 text-right">{c}</th>))}</tr>
-            </thead>
-            <tbody>
-              {yard.rows.filter(r => r.homeYard || r.cells.some(c => c !== 0)).map((r, i) =>
-                <tr key={i}><td className="px-2">{r.homeYard}</td>{r.cells.map((c, k) => <td key={k} className="px-2 text-right">{c}</td>)}</tr>)}
-              <tr className="font-semibold"><td className="px-2">Total</td>{yard.totals.flatMap((t, g) => [t.scheduled, t.actual, t.difference].map((v, k) =>
-                <td key={g * 3 + k} className="px-2 text-right">{v}</td>))}</tr>
-            </tbody>
-          </table>
-        </section>)}
-    </>
+    <BoundScreen code="VHSCM1I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "txtDay") setDay(String(v)); if (w === "txtTime") setTime(String(v)); }}
+      onPress={w => {
+        if (w === "pbtList") return void run(async () => {
+          const r = await scramReport(day.trim(), time.trim());
+          setReport(r); setYi(0);
+          const m = r.yards[0]?.message; if (m) app.toast(m);
+        });
+        if (w === "pbtPrv" && yi > 0) return show(yi - 1);
+        if (w === "pbtNxt" && yi < yards.length - 1) return show(yi + 1);
+        if (w === "pbtClear") { setReport(null); setYi(0); void load(); return; }
+        // Print: the old screen wires nothing to it
+        if (w === "pbtReturn") return app.back();
+      }} />
   );
 }
 
-/** VHCHG1I: read a car's status, then change it after the old question */
+/** VHCHG1I – Change Car Status: the car's status is read when the car field is left (VHVM1A2); Update (VHVM1A1) after the
+ * old question; the new status and Update are on only once a car has been read */
 export function CarStatusChangePage() {
-  const app = useApp();
-  const { busy, error, run } = useRun();
+  const { app, busy, run } = useBusy();
   const [o, setO] = useState<StatusChangeOptions | null>(null);
   const [car, setCar] = useState("");
-  const [current, setCurrent] = useState<CarStatus | null>(null);
+  const [cur, setCur] = useState<CarStatus | null>(null);
   const [status, setStatus] = useState("");
   const [msg, setMsg] = useState("");
-  useEffect(() => { statusChangeOptions().then(x => { setO(x); setMsg(x.message); }).catch(() => setO(null)); }, []);
-  const read = () => run(async () => {
-    setCurrent(null);
-    try { const c = await carStatus(car.trim()); setCurrent(c); setMsg(c.message); } catch (e) { setMsg(text(e)); }
-  });
-  const update = () => run(async () => {
-    if (!o || !(await app.confirm(o.question))) return;
-    setMsg((await changeCarStatus(car.trim(), status)).message);
-  });
-  const clear = () => { setCar(""); setCurrent(null); setStatus(""); setMsg(o?.message ?? ""); };
+  useEffect(() => { statusChangeOptions().then(x => { setO(x); setMsg(x.message); }).catch(e => app.toast(text(e), "err")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const statuses = o?.statuses ?? [];
+  const read = () => {
+    if (!car.trim()) return;
+    void run(async () => {
+      setCur(null);
+      try { const c = await carStatus(car.trim()); setCur(c); setMsg(c.message); if (c.message) app.toast(c.message); }
+      catch (e) { setMsg(text(e)); app.toast(text(e), "err"); }
+    });
+  };
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text1: { value: car }, Text2: { value: cur?.status ?? "" }, Text3: { value: cur?.previousStatus ?? "" }, txtMsg: { value: msg },
+    "Drop-down_List1": { items: statuses, selected: [at(statuses, status)], enabled: !!cur },
+    Push_Button1: { enabled: !!cur && !!status && !busy },
+  }), [car, cur, msg, statuses, status, busy]);
   return (
-    <>
-      <PageHead title="Change Car Status" code="VHCHG1I" />
-      <section aria-label="Car status" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className={label}>Car Number<input className={`${field} w-24`} value={car} maxLength={4} onChange={e => setCar(e.target.value)} onBlur={() => car.trim() && read()} /></label>
-          <div className={label}>Current Vehicle Status<span className="h-9 py-2 font-normal">{current?.status}</span></div>
-          <div className={label}>Veh Stat Prev<span className="h-9 py-2 font-normal">{current?.previousStatus}</span></div>
-          <label className={label}>Change To Status
-            <select className={field} value={status} disabled={!current} onChange={e => setStatus(e.target.value)}>
-              <option value="" />
-              {o?.statuses.map(s => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
-          <button type="button" className={primary} disabled={busy || !current || !status} onClick={update}>Update</button>
-          <button type="button" className={secondary} onClick={clear}>Clear</button>
-        </div>
-        <p aria-label="Messages" className="mt-3 font-semibold text-red-700 dark:text-red-300">{msg}</p>
-        {error && <Alert>{error}</Alert>}
-      </section>
-    </>
+    <BoundScreen code="VHCHG1I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (w === "Text1") { setCar(String(v)); setCur(null); } }}
+      onCommit={w => { if (w === "Text1") read(); }}
+      onSelect={(w, i) => { if (w === "Drop-down_List1") setStatus(pick(statuses, i)); }}
+      onPress={w => {
+        if (w === "Push_Button1" && cur) return void run(async () => {
+          if (!(await app.confirm(o?.question || "DO YOU WISH TO MAKE THIS CHANGE"))) return;
+          const r = await changeCarStatus(car.trim(), status);
+          setMsg(r.message); app.toast(r.message, "ok");
+          setCur(await carStatus(car.trim()));
+        });
+        if (w === "Push_Button2") { setCar(""); setCur(null); setStatus(""); setMsg(o?.message ?? ""); return; }
+        if (w === "Push_Button3") return app.back();
+      }} />
   );
 }

@@ -1,21 +1,29 @@
+/* The line under every page (the old MRSDesktop-en_US.jsp), as the reference draws it (.mm-foot): server, database, the
+ * Yard / TMZ buttons (each opens that yard's Daily Yard Track Inventory) and the Maris Print, ColdFusion and FAQ links. */
 import { useApp } from "@/shared/lib/app-state";
 import { QUICK } from "./quick";
 
+/** button caption -> yard and the title the reference gives it */
+const YARDS: [string, string, string][] = [["CY", "CY", "Concord"], ["DY", "DY", "Daly City"], ["HY", "HY", "Hayward"], ["RY", "RY", "Richmond"],
+  ["L30", "DP", "Dublin/Pleasanton"], ["W40", "MB", "Millbrae"], ["S50", "BS", "Berryessa/North San Jose"], ["C80", "PB", "Pittsburg Baypoint"]];
+
 export function Footer() {
   const app = useApp();
-  const link = "font-medium text-bart-700 underline underline-offset-2 hover:text-bart dark:text-[#4fb8ea]";
+  // the inventory, Print and ColdFusion pages replace a web page already in front instead of stacking on it
+  const web = (page: Parameters<typeof app.go>[0]) => {
+    const i = app.stack.findIndex(p => p.kind === "screen" && p.key.startsWith("web:"));
+    if (i > 0) app.backTo(i - 1);
+    app.open(page);
+  };
   return (
-    <footer className="no-print fixed inset-x-0 bottom-0 z-[4600] flex h-10 items-center justify-center gap-8 border-t border-slate-200 bg-white/90 text-[13px] text-slate-800 backdrop-blur dark:border-[#1b2c3f] dark:bg-[#0a1522]/95 dark:text-slate-300">
-      <span><b className="font-semibold">Server:</b> plmars01v</span>
-      <span><b className="font-semibold">DB:</b> BRMRSP</span>
-      <span className="hidden items-center gap-1.5 md:flex"><b className="mr-1 font-semibold">Yard/TMZ:</b>
-        {["CY", "DY", "HY", "RY", "L30", "W40", "S50", "C80"].map(y => (
-          <button key={y} type="button" className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[12px] font-semibold text-bart-700 hover:bg-sky dark:border-line-dark dark:bg-chip-dark dark:text-[#7fd3f3]"
-            onClick={() => /^[A-Z]Y$/.test(y) ? app.go({ kind: "map", yard: y, shop: false, label: y + " Yard Map" }) : app.toast(`${y} – TMZ status is not part of this prototype.`)}>{y}</button>))}
+    <div className="mm-foot no-print">
+      <span><b>Server: plmars01v</b></span><span><b>DB: BRMRSP</b></span>
+      <span className="mm-yards"><b>Yard/TMZ:</b>
+        {YARDS.map(([t, y, city]) => <button key={t} data-y={y} title={`${city} Daily Yard Track Inventory`} onClick={() => web({ kind: "screen", key: "web:inv", label: "Yard Track Inventory", yard: y })}>{t}</button>)}
       </span>
-      <a className={link} onClick={() => app.go(QUICK[1].page)}>Maris Print</a>
-      <a className={link} onClick={() => app.go(QUICK[2].page)}>ColdFusion Report</a>
-      <a className={link} onClick={() => app.toast("Maris FAQ is not available in this prototype.")}>Maris FAQ</a>
-    </footer>
+      <a data-l="print" onClick={() => web(QUICK[1].page)}>Maris Print</a>
+      <a data-l="cf" onClick={() => web(QUICK[2].page)}>ColdFusion Report</a>
+      <a data-l="faq" onClick={() => app.toast("Maris FAQ – lmwmx01v.adm.bart.gov/maris/faq/ (the FAQ pages are not in the project files).")}>Maris FAQ</a>
+    </div>
   );
 }

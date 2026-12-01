@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Rebuilds public/screens, public/data and src/features/*/ JSON from the reference UI (../maris-2-v4.html).
+# Rebuilds public/screens, public/data and src/features/*/ JSON from the reference UI (MARIS_REF, default ../../MARIS-UPDATED_WEB (4).html).
 # Needs Google Chrome and playwright-core (not a project dependency):  npm i --no-save playwright-core@1.48.2
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(mktemp -d)
-HTML=../maris-2-v4.html
+HTML="${MARIS_REF:-../../MARIS-UPDATED_WEB (4).html}"
 # the EGL source data of every screen (layout, wiring, server programs) is one line in the reference page
 grep -m1 '^window.MARIS_SCREENS = ' "$HTML" | sed 's/^window.MARIS_SCREENS = //; s/;$//' > "$OUT/screens-src.json"
 node tools/capture-screens.mjs "$OUT"            # menus + every screen's final layout
@@ -12,4 +12,5 @@ node tools/capture-web-pages.mjs "$OUT"          # web report pages, with their 
 mkdir -p "$OUT/data" && node tools/capture-data.mjs "$OUT/data"
 cp "$OUT/data/maps.json" public/data/ && cp "$OUT/data/bart-logo.png" public/
 node tools/build-screens.mjs "$OUT" "$OUT/screens-src.json" .
+node tools/name-redesigns.mjs                      # the redesigned forms take their EGL screen's widget names
 echo "done: $OUT"

@@ -1,12 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { AppProvider } from "@/shared/lib/app-state";
 import { fakeMiddleware } from "@/test/fetch";
-import { CarHoursTestPage, ConsistHistoryPage, ConsistStatusPage } from "./VehicleMaintUpdatePages";
+import { button, field, onScreen, renderScreen, rowsOf } from "@/test/screens";
 
 const VM = "/api/v1/vehicle-maintenance";
-const show = async (ui: React.ReactNode) => { render(<AppProvider>{ui}</AppProvider>); };
 const CAR = { car: "1101", location: "HY01", cumulativeHours: 51234, hoursToNextPm: 40, hoursFromLastPm: 210, whereIsCar: "YRD" };
 const COLUMNS = [{ heading: "Con No", field: "conNo" }, { heading: "Con Stat", field: "conStat" }, { heading: "Rev Date", field: "dateInsrvRev" }];
 const ROWS = [
@@ -14,89 +12,78 @@ const ROWS = [
   { conNo: "202", conStat: "CON", dashNo: 2, dateInsrv: "2026-11-10", timeInsrv: "06.00.00", dateInsrvRev: "2026-11-10", dateInsrvIcs: "", timeInsrvIcs: "", noCarsInd: "", dateOutsrv: "" },
 ];
 const STATUSES = ["CAR", "CON", "SRV", "SWP", "OUT"];
+const csrf = { "GET /api/v1/auth/csrf": () => ({ status: 204 }) };
 
-describe("Car hours test update (old VHVM08I)", () => {
-  it("finds the car, previews the hours and sends the test hours", async () => {
-    const mw = fakeMiddleware({
+describe("Test hours update (old VHVM08I), drawn as the old screen", () => {
+  it("finds the car (VHVM1A5), shows the hours after the test and updates them (VHVM8A1)", async () => {
+    const mw = fakeMiddleware({ ...csrf,
       [`GET ${VM}/car-hours/1101`]: () => ({ body: CAR }),
       [`POST ${VM}/car-hours/1101/test-hours`]: () => ({ body: { message: "The Vehicle Hours Have Been Updated", hours: CAR } }),
     });
-    await show(<CarHoursTestPage />);
-    await userEvent.type(await screen.findByLabelText("Enter Car Number"), "1101");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    await waitFor(() => expect(screen.getByLabelText("Current Location")).toHaveValue("HY01"));   // the value arrives after the first render
-    await userEvent.type(screen.getByLabelText("Enter the Test Hours"), "25");
-    expect(screen.getByLabelText("New Hours to Next PM")).toHaveValue("15");
-    expect(screen.getByLabelText("New Hours From Last PM")).toHaveValue("235");
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    await waitFor(() => expect(mw.calls(`${VM}/car-hours/1101/test-hours`)).toHaveLength(1));
-    expect(mw.calls(`${VM}/car-hours/1101/test-hours`)[0].body).toEqual({ testHours: "25" });
+    renderScreen("VHVM08I"); await onScreen("VHVM08I");
+    expect(button("Update")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.type(field("Text1"), "1101");
+    await userEvent.click(button("Search"));
+    await waitFor(() => expect(field("Text4")).toHaveValue("51234"));
+    expect(field("Text3")).toHaveValue("HY01");
+    await userEvent.type(field("Text2"), "25");
+    expect(field("Text8")).toHaveValue("15");
+    expect(field("Text9")).toHaveValue("235");
+    await userEvent.click(button("Update"));
     expect(await screen.findByText("The Vehicle Hours Have Been Updated")).toBeInTheDocument();
+    expect(mw.calls(`${VM}/car-hours/1101/test-hours`)[0].body).toEqual({ testHours: "25" });
   });
 
-  it("shows the old screen's message for an unknown car", async () => {
+  it("says when the car is not found", async () => {
     fakeMiddleware({ [`GET ${VM}/car-hours/9999`]: () => ({ status: 400, body: { detail: "Car Number Not Found" } }) });
-    await show(<CarHoursTestPage />);
-    await userEvent.type(await screen.findByLabelText("Enter Car Number"), "9999");
-    await userEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Car Number Not Found");
+    renderScreen("VHVM08I"); await onScreen("VHVM08I");
+    await userEvent.type(field("Text1"), "9999");
+    await userEvent.click(button("Search"));
+    expect(await screen.findByText("Car Number Not Found")).toBeInTheDocument();
   });
 });
 
-describe("Consist status maintenance (old VHVM10I)", () => {
-  it("retrieves the consists, and updates the selected one", async () => {
-    const mw = fakeMiddleware({
+describe("Consist table maintenance (old VHVM10I), drawn as the old screen", () => {
+  it("retrieves the consists (VHVM10A) and updates the selected one (VHVM10C); OUT takes the revenue date", async () => {
+    const mw = fakeMiddleware({ ...csrf,
       [`GET ${VM}/consist-status/options`]: () => ({ body: { statuses: STATUSES, columns: COLUMNS } }),
       [`GET ${VM}/consist-status`]: () => ({ body: { rows: ROWS, message: "" } }),
       [`POST ${VM}/consist-status/update`]: () => ({ body: { message: "The data record has been successfully Updated" } }),
     });
-    await show(<ConsistStatusPage />);
-    await userEvent.type(await screen.findByLabelText("Begin Consist"), "201");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Retrieve" })).toBeEnabled());
-    await userEvent.click(screen.getByRole("button", { name: "Retrieve" }));
-    const table = await screen.findByRole("table");
-    expect(within(table).getAllByRole("columnheader").map(h => h.textContent)).toEqual(["Con No", "Con Stat", "Rev Date"]);
+    renderScreen("VHVM10I"); await onScreen("VHVM10I");
+    await userEvent.type(field("Text5"), "201");
+    await userEvent.type(field("Text6"), "202");
+    await userEvent.click(button("Retrieve"));
+    await waitFor(() => expect(rowsOf("VAGen_Container_Details_DATA_ROW1")[0]?.slice(0, 3)).toEqual(["201", "SRV", "2026-11-09"]));
     expect(mw.calls(`${VM}/consist-status`)[0].query.get("from")).toBe("201");
-    await userEvent.click(within(table).getByText("201"));
-    await userEvent.selectOptions(screen.getByLabelText("Con Stat"), "OUT");
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    await waitFor(() => expect(mw.calls(`${VM}/consist-status/update`)).toHaveLength(1));
-    expect(mw.calls(`${VM}/consist-status/update`)[0].body).toMatchObject({ conNo: "201", status: "OUT", dateInsrvRev: "2026-11-09", dateOutsrv: "", noCarsInd: "N" });
+    expect(button("Update")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(screen.getByText("201"));
+    expect(field("Text7")).toHaveValue("201");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List2"), "5");   // OUT
+    expect(field("Text4")).toHaveValue("2026-11-09");
+    await userEvent.click(button("Update"));
     expect(await screen.findByText("The data record has been successfully Updated")).toBeInTheDocument();
-    expect(mw.calls(`${VM}/consist-status`)).toHaveLength(2);
-  });
-
-  it("shows the full-list note", async () => {
-    fakeMiddleware({
-      [`GET ${VM}/consist-status/options`]: () => ({ body: { statuses: STATUSES, columns: COLUMNS } }),
-      [`GET ${VM}/consist-status`]: () => ({ body: { rows: ROWS, message: "Max of 182 Rows Reached" } }),
-    });
-    await show(<ConsistStatusPage />);
-    await userEvent.type(await screen.findByLabelText("Begin Consist"), "100");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Retrieve" })).toBeEnabled());
-    await userEvent.click(screen.getByRole("button", { name: "Retrieve" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Max of 182 Rows Reached");
+    expect(mw.calls(`${VM}/consist-status/update`)[0].body).toMatchObject({ conNo: "201", status: "OUT", dateInsrvRev: "2026-11-09", dateOutsrv: "2026-11-09", noCarsInd: "N" });
   });
 });
 
-describe("Consist history maintenance (old VHVM19I)", () => {
-  it("starts on the revenue date and sends the selected record's key", async () => {
-    const mw = fakeMiddleware({
+describe("Consist history table maintenance (old VHVM19I), drawn as the old screen", () => {
+  it("proposes the revenue date, retrieves the history and updates the selected consist", async () => {
+    const mw = fakeMiddleware({ ...csrf,
       [`GET ${VM}/consist-history/options`]: () => ({ body: { revDate: "11-13-2026", statuses: STATUSES, columns: COLUMNS } }),
       [`GET ${VM}/consist-history`]: () => ({ body: { rows: ROWS, message: "" } }),
       [`POST ${VM}/consist-history/update`]: () => ({ body: { message: "The Consist History Record was Updated" } }),
     });
-    await show(<ConsistHistoryPage />);
-    expect(await screen.findByDisplayValue("11-13-2026")).toBeInTheDocument();
-    await userEvent.type(await screen.findByLabelText("Begin Consist"), "201");
-    await userEvent.click(screen.getByRole("button", { name: "Retrieve" }));
+    renderScreen("VHVM19I"); await onScreen("VHVM19I");
+    await waitFor(() => expect(field("Text11")).toHaveValue("11-13-2026"));
+    await userEvent.type(field("Text5"), "201");
+    await userEvent.click(button("Retrieve"));
+    await waitFor(() => expect(rowsOf("VAGen_Container_Details_DATA_ROW1")).toHaveLength(2));
     expect(mw.calls(`${VM}/consist-history`)[0].query.get("revDate")).toBe("11-13-2026");
-    await userEvent.click(await screen.findByText("202"));
-    await userEvent.type(screen.getByLabelText("Date ICS"), "11-12-2026");
-    await userEvent.click(screen.getByRole("button", { name: "Update" }));
-    await waitFor(() => expect(mw.calls(`${VM}/consist-history/update`)).toHaveLength(1));
-    expect(mw.calls(`${VM}/consist-history/update`)[0].body).toMatchObject({ conNo: "202", dashNo: 2, dateInsrv: "2026-11-10", timeInsrv: "06.00.00",
-      dateInsrvRev: "2026-11-10", status: "CON", dateInsrvIcs: "11-12-2026" });
+    await userEvent.click(screen.getByText("202"));
+    await userEvent.type(field("Text10"), "Y");
+    await userEvent.click(button("Update"));
     expect(await screen.findByText("The Consist History Record was Updated")).toBeInTheDocument();
+    expect(mw.calls(`${VM}/consist-history/update`)[0].body).toMatchObject({ conNo: "202", dashNo: 2, dateInsrv: "2026-11-10", timeInsrv: "06.00.00", noCarsInd: "Y" });
   });
 });

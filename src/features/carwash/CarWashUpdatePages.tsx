@@ -1,138 +1,127 @@
-/* Car wash updates (old screens VHCWA2I wash of a consist, VHCWA3I wash of single cars). */
-import { useEffect, useState } from "react";
-import { PageHead } from "@/shared/ui/PageHead";
+/* Car wash updates, drawn as the old screens (BoundScreen) with their widgets bound by their EGL names
+ * (tools/egl-connections.mjs VHCWA2I VHCWA3I).
+ * VHCWA2I (a consist): txtFromdate = CON-NO, Text6 = the wash date (the revenue date, VHCWA2I-CAL-REV / VHIE01B ->
+ * /consist-washes/start), leaving it gets the consist's cars (VHCWA2I-GET-CARS: VHCWA5, VHCWA3 -> /consist-washes/consist):
+ * txtTodate = DASH-NO, Text7 Text8 Text2 Text9..Text15 = CAR-NO1..10, Text5 = the message. Text4 = wash location, Text1 = time;
+ * Update (VHCWA2IS-UPDATE: VHCWA6 -> POST /consist-washes) is on only when VHCWA2IW-OK would allow it.
+ * VHCWA3I (single cars under the dummy consist): Text4 yard, Text6 date, Text1 time (checked when left, VHCWA3IS-A-TIME ->
+ * /car-washes/time, which turns Update on), txtFromdate the dummy consist, Text7 Text8 Text2 Text9..Text15 the cars and
+ * Text3 Text16..Text24 their "B" marks; Update runs VHCWA3IS-VALID (VHCWA3A/B/D -> POST /car-washes). */
+import { useEffect, useMemo, useState } from "react";
+import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
+import { useApp } from "@/shared/lib/app-state";
+import { toIso, toMdy } from "./dates";
 import { carsStart, checkTime, consistStart, findConsist, invalidBoxes, washCars, washConsist, type Consist } from "./updateApi";
 
-const field = "h-9 rounded-lg border border-slate-300 bg-white px-2 text-slate-900 dark:border-line-dark dark:bg-[#0a1624] dark:text-ink-dark";
-const label = "flex flex-col gap-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]";
-const button = "h-9 rounded-lg px-4 font-semibold disabled:opacity-50";
-const panel = "mx-2 mb-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-line-dark dark:bg-panel-dark";
-const errText = (e: unknown) => e instanceof Error ? e.message : String(e);
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** CAR-NO1..10 and BAD1..10 by widget, in the old order */
+const CARS = ["Text7", "Text8", "Text2", "Text9", "Text10", "Text11", "Text12", "Text13", "Text14", "Text15"];
+const BADS = ["Text3", "Text16", "Text17", "Text18", "Text19", "Text20", "Text21", "Text22", "Text23", "Text24"];
+const WASH_YARDS = ["DY", "HY", "CY", "RY"];
 
-function Messages({ error, message, done }: { error: string; message: string; done: string }) {
-  return <>
-    {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-950/40 dark:text-red-200">{error}</p>}
-    {done && <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{done}</p>}
-    {!error && !done && message && <p className="mt-3 text-sm text-slate-600 dark:text-[#c9d6e4]">{message}</p>}
-  </>;
-}
-
-function YardSelect({ yards, value, onChange }: { yards: string[]; value: string; onChange: (v: string) => void }) {
-  return (
-    <label className={label}>Wash location
-      <select className={`${field} w-24`} value={value} onChange={e => onChange(e.target.value)}>
-        <option value="" />
-        {yards.map(y => <option key={y} value={y}>{y}</option>)}
-      </select>
-    </label>);
-}
-
-/** VHCWA2I: the consist's cars on a revenue date, then the yard and time it was washed */
+/** VHCWA2I – Consist Wash - Add */
 export function ConsistWashPage() {
-  const [yards, setYards] = useState<string[]>([]), [startDate, setStartDate] = useState(""), [first, setFirst] = useState("");
-  const [consist, setConsist] = useState(""), [date, setDate] = useState(""), [yard, setYard] = useState(""), [time, setTime] = useState("");
+  const app = useApp();
+  const [yards, setYards] = useState<string[]>(WASH_YARDS);
+  const [revDate, setRevDate] = useState("");
+  const [f, setF] = useState({ consist: "", date: "", yard: "", time: "" });
   const [found, setFound] = useState<Consist | null>(null);
-  const [error, setError] = useState(""), [done, setDone] = useState(""), [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
 
+  // opening (VHCWA2I-CAL-REV + VHCWA2IS-BEGIN) and Clear (VHCWA2IS-CLEAR + VHCWA2IS-BEGIN)
+  const begin = (date = revDate) => { setF({ consist: "", date, yard: "", time: "" }); setFound(null); setDone(false); setMsg("Enter Data"); };
   useEffect(() => {
-    consistStart().then(s => { setYards(s.yards); setStartDate(s.washDate); setDate(s.washDate); setFirst(s.message); }).catch(e => setError(errText(e)));
-  }, []);
+    consistStart().then(s => { if (s.yards?.length) setYards(s.yards); const d = toMdy(s.washDate); setRevDate(d); begin(d); if (s.message) setMsg(s.message); })
+      .catch(e => app.toast(text(e), "err"));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lookup = async () => {
-    setBusy(true); setError(""); setDone("");
-    try { setFound(await findConsist(consist, date)); } catch (e) { setFound(null); setError(errText(e)); } finally { setBusy(false); }
+  const getCars = async () => {
+    if (!f.consist.trim()) return;
+    setBusy(true);
+    try { const c = await findConsist(f.consist.trim(), toIso(f.date)); setFound(c); setDone(false); setMsg(c.message); }
+    catch (e) { setFound(null); setMsg(""); app.toast(text(e), "err"); }
+    finally { setBusy(false); }
   };
   const update = async () => {
-    setBusy(true); setError(""); setDone("");
-    try { setDone((await washConsist({ consist, date, time, yard })).message); } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+    setBusy(true);
+    try { const r = await washConsist({ consist: f.consist.trim(), date: toIso(f.date), time: f.time, yard: f.yard.trim().toUpperCase() }); setMsg(r.message); setDone(true); app.toast(r.message, "ok"); }
+    catch (e) { app.toast(text(e), "err"); }
+    finally { setBusy(false); }
   };
-  const clear = () => { setConsist(""); setDate(startDate); setYard(""); setTime(""); setFound(null); setError(""); setDone(""); };
-  const canUpdate = !!found && found.found && !found.alreadyWashed && !done && !busy;
-
+  // VHCWA2IW-OK: a wash location, the consist's cars found (dash no > 0), a time and a date
+  const ok = !!found?.found && !found.alreadyWashed && found.dashNo > 0 && yards.includes(f.yard.trim().toUpperCase()) && !!f.time.trim() && !!f.date.trim() && !done;
+  const cars = found?.found ? found.cars : [];
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    txtFromdate: { value: f.consist }, Text6: { value: f.date }, Text4: { value: f.yard }, Text1: { value: f.time },
+    txtTodate: { value: found?.found ? String(found.dashNo) : "" },
+    ...Object.fromEntries(CARS.map((w, i) => [w, { value: cars[i] ?? "" }])),
+    Text5: { value: msg },
+    pbtDisplay: { enabled: ok },
+  }), [f, found, cars, msg, ok]);
+  const F: Record<string, keyof typeof f> = { txtFromdate: "consist", Text6: "date", Text4: "yard", Text1: "time" };
   return (
-    <>
-      <PageHead title="Car Wash - Consist" code="VHCWA2I" />
-      <section aria-label="Consist wash" className={panel}>
-        <form className="flex flex-wrap items-end gap-4" onSubmit={e => { e.preventDefault(); lookup(); }}>
-          <label className={label}>Consist No.<input className={`${field} w-20`} maxLength={3} value={consist} onChange={e => setConsist(e.target.value)} /></label>
-          <label className={label}>Wash date<input type="date" className={field} value={date} onChange={e => setDate(e.target.value)} /></label>
-          <button type="submit" className={`${button} border border-slate-300 dark:border-line-dark`} disabled={busy}>Get cars</button>
-        </form>
-        {found?.found && (
-          <div className="mt-4 flex flex-wrap items-end gap-4">
-            <p className="text-[13px]">Dash No <b>{found.dashNo}</b></p>
-            <ul aria-label="Cars in consist" className="flex flex-wrap gap-2">{found.cars.map(c => <li key={c} className="rounded bg-slate-100 px-2 py-1 dark:bg-[#12263b]">{c}</li>)}</ul>
-          </div>)}
-        <div className="mt-4 flex flex-wrap items-end gap-4">
-          <YardSelect yards={yards} value={yard} onChange={setYard} />
-          <label className={label}>Wash time<input className={`${field} w-28`} maxLength={8} value={time} onChange={e => setTime(e.target.value)} /></label>
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={!canUpdate} onClick={update}>Update</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={clear}>Clear</button>
-        </div>
-        <Messages error={error} done={done} message={found?.message ?? first} />
-      </section>
-    </>
+    <BoundScreen code="VHCWA2I" widgets={widgets} busy={busy}
+      onChange={(w, v) => { if (F[w]) setF(x => ({ ...x, [F[w]]: w === "Text4" ? String(v).toUpperCase() : String(v) })); }}
+      onCommit={w => { if (w === "Text6") void getCars(); }}
+      onPress={w => {
+        if (w === "pbtDisplay") return void update();
+        if (w === "Push_Button1") return begin();
+        if (w === "pbtMainmenu") return app.back();
+      }} />
   );
 }
 
-const BOXES = 10;
-
-/** VHCWA3I: up to 10 cars washed in a yard at a date and time, under the dummy consist */
+/** VHCWA3I – Dummy Consist Wash - Add */
 export function CarsWashPage() {
-  const [yards, setYards] = useState<string[]>([]), [start, setStart] = useState({ date: "", consist: "", message: "" });
-  const [yard, setYard] = useState(""), [date, setDate] = useState(""), [time, setTime] = useState(""), [consist, setConsist] = useState("");
-  const [cars, setCars] = useState<string[]>(Array(BOXES).fill("")), [bad, setBad] = useState<number[]>([]);
-  const [message, setMessage] = useState(""), [timeOk, setTimeOk] = useState(false);
-  const [error, setError] = useState(""), [done, setDone] = useState(""), [busy, setBusy] = useState(false);
+  const app = useApp();
+  const [start, setStart] = useState({ date: "", consist: "088", message: "Please Enter Data" });
+  const [f, setF] = useState({ yard: "", date: "", time: "", consist: "088" });
+  const [cars, setCars] = useState<string[]>(Array(10).fill(""));
+  const [bad, setBad] = useState<number[]>([]);
+  const [timeOk, setTimeOk] = useState(false);
+  const [busy, setBusy] = useState(false);
 
+  // VHCWA3IS-CLEAR: the revenue date, the dummy consist, Update off
+  const clear = (s = start) => { setF({ yard: "", date: s.date, time: "", consist: s.consist }); setCars(Array(10).fill("")); setBad([]); setTimeOk(false); };
   useEffect(() => {
-    carsStart().then(s => {
-      setYards(s.yards); setStart({ date: s.washDate, consist: s.consist, message: s.message });
-      setDate(s.washDate); setConsist(s.consist); setMessage(s.message);
-    }).catch(e => setError(errText(e)));
-  }, []);
+    carsStart().then(s => { const x = { date: toMdy(s.washDate), consist: s.consist || "088", message: s.message }; setStart(x); clear(x); if (s.message) app.toast(s.message); })
+      .catch(e => app.toast(text(e), "err"));
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const leaveTime = async () => {
-    try { const t = await checkTime(time); if (t.time) setTime(t.time); setTimeOk(t.valid); setMessage(t.message); } catch (e) { setError(errText(e)); }
+    try { const t = await checkTime(f.time); if (t.time) setF(x => ({ ...x, time: t.time })); setTimeOk(t.valid); if (t.message) app.toast(t.message, t.valid ? "ok" : "err"); }
+    catch (e) { setTimeOk(false); app.toast(text(e), "err"); }
   };
   const update = async () => {
-    setBusy(true); setError(""); setDone(""); setBad([]);
+    setBusy(true); setBad([]);
     try {
-      setDone((await washCars({ yard, date, time, consist, cars })).message);
-      setCars(Array(BOXES).fill("")); setTimeOk(false);
-    } catch (e) { setError(errText(e)); setBad(invalidBoxes(e)); } finally { setBusy(false); }
+      const r = await washCars({ yard: f.yard.trim().toUpperCase(), date: toIso(f.date), time: f.time, consist: f.consist, cars });
+      app.toast(r.message, "ok"); setCars(Array(10).fill("")); setTimeOk(false);
+    } catch (e) { app.toast(text(e), "err"); setBad(invalidBoxes(e)); } finally { setBusy(false); }
   };
-  const clear = () => {
-    setYard(""); setDate(start.date); setTime(""); setConsist(start.consist); setCars(Array(BOXES).fill("")); setBad([]);
-    setMessage(start.message); setTimeOk(false); setError(""); setDone("");
-  };
-
+  const widgets = useMemo<Record<string, BoundWidget>>(() => ({
+    Text4: { value: f.yard }, Text6: { value: f.date }, Text1: { value: f.time }, txtFromdate: { value: f.consist },
+    ...Object.fromEntries(CARS.map((w, i) => [w, { value: cars[i] ?? "" }])),
+    ...Object.fromEntries(BADS.map((w, i) => [w, { value: bad.includes(i + 1) ? "B" : "" }])),
+    pbtDisplay: { enabled: timeOk && !busy },
+  }), [f, cars, bad, timeOk, busy]);
+  const F: Record<string, keyof typeof f> = { Text4: "yard", Text6: "date", Text1: "time" };
   return (
-    <>
-      <PageHead title="Car Wash - Cars" code="VHCWA3I" />
-      <section aria-label="Cars wash" className={panel}>
-        <div className="flex flex-wrap items-end gap-4">
-          <YardSelect yards={yards} value={yard} onChange={setYard} />
-          <label className={label}>Date washed<input type="date" className={field} value={date} onChange={e => setDate(e.target.value)} /></label>
-          <label className={label}>Time washed<input className={`${field} w-28`} maxLength={8} value={time} onChange={e => setTime(e.target.value)} onBlur={leaveTime} /></label>
-          <label className={label}>Dummy consist No.<input className={`${field} w-20`} maxLength={3} value={consist} onChange={e => setConsist(e.target.value)} /></label>
-        </div>
-        <fieldset className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <legend className="mb-1 text-[13px] font-semibold text-slate-600 dark:text-[#c9d6e4]">Cars</legend>
-          {cars.map((c, i) => (
-            <label key={i} className="flex items-center gap-1 text-[13px]">
-              <span className="sr-only">Car {i + 1}</span>
-              <input aria-label={`Car ${i + 1}`} aria-invalid={bad.includes(i + 1)} className={`${field} w-20 ${bad.includes(i + 1) ? "border-red-500" : ""}`} maxLength={4}
-                value={c} onChange={e => setCars(cs => cs.map((x, j) => j === i ? e.target.value : x))} />
-              {bad.includes(i + 1) && <b className="text-red-700 dark:text-red-300">B</b>}
-            </label>))}
-        </fieldset>
-        <div className="mt-4 flex gap-3">
-          <button type="button" className={`${button} bg-bart-600 text-white`} disabled={!timeOk || busy} onClick={update}>Update</button>
-          <button type="button" className={`${button} border border-slate-300 dark:border-line-dark`} onClick={clear}>Clear</button>
-        </div>
-        <Messages error={error} done={done} message={message} />
-      </section>
-    </>
+    <BoundScreen code="VHCWA3I" widgets={widgets} busy={busy}
+      onChange={(w, v) => {
+        if (F[w]) { setF(x => ({ ...x, [F[w]]: w === "Text4" ? String(v).toUpperCase() : String(v) })); if (w === "Text1") setTimeOk(false); return; }
+        const i = CARS.indexOf(w); if (i >= 0) setCars(cs => cs.map((x, j) => (j === i ? String(v).slice(0, 4) : x)));
+      }}
+      onCommit={w => {
+        if (w === "Text1") void leaveTime();
+        if (w === "Text4" && f.yard.trim()) app.toast("Enter Car numbers and time then  press Update button to update");   // VHCWA3IS-ENABLE
+      }}
+      onPress={w => {
+        if (w === "pbtDisplay") return void update();
+        if (w === "Push_Button1") return clear();
+        if (w === "pbtMainmenu") return app.back();
+      }} />
   );
 }
