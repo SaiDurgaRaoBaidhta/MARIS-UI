@@ -64,7 +64,8 @@ export function placeYard(yard: YardCode, fleet: FleetTrack[], labels: Record<st
       let all = true;
       boxes.forEach(list => cars.forEach((c, i) => {
         const to = list[i], row = to && byId[to[0]];
-        if (row && to[1] < row.cap) { if (c) row.cars[to[1]] = c; } else if (c) all = false;
+        // a box two positions share (Millbrae TM6 14 / 15 on VHYT81I): the first keeps it, the other is listed, never lost
+        if (row && to[1] < row.cap && !(c && row.cars[to[1]] && row.cars[to[1]] !== c)) { if (c) row.cars[to[1]] = c; } else if (c) all = false;
       }));
       if (all) continue;
     }
@@ -88,8 +89,10 @@ export const cellKey = (track: string, idx: number) => track + "|" + idx;
  * neither goes to `others`, so no car of the yard is ever dropped.
  */
 export function buildModel(yard: YardCode, shop: boolean, spec: MapSpec, fleet: FleetTrack[], labels: Record<string, string>,
-                           drawnAll: DrawnCells): MapModel {
+                           drawnAll: DrawnCells, colours: { update?: boolean; conditions?: Record<string, string> } = {}): MapModel {
   const cells = placeYard(yard, fleet, labels);
+  const scheme = colourScheme(yard, shop, !!colours.update), byCondition = scheme === "condition", cond = colours.conditions ?? {};
+  if (byCondition) for (const cars of Object.values(cells)) for (const c of cars) if (c && cond[c.car]) c.condition = cond[c.car];
   const shown = new Set<string>();
   for (const [track, cars] of Object.entries(cells)) cars.forEach((c, i) => { if (c && drawnAll.has(cellKey(track, i))) shown.add(c.car + "@" + track + "|" + i); });
   const others: MapCar[] = [];
@@ -106,16 +109,46 @@ export function buildModel(yard: YardCode, shop: boolean, spec: MapSpec, fleet: 
                     moveReason: c.reason || undefined, track: t.id, position: pos });
     }
   }
-  return { yard, shop, spec, cells, others };
+  if (byCondition) for (const c of others) if (cond[c.car]) c.condition = cond[c.car];
+  return { yard, shop, spec, cells, others, byCondition, scheme };
 }
 
-/** the old viewer's car colour: home yard everywhere, except Dublin and Pittsburg, which colour by status as MARIS does */
-export function carClass(c: MapCar, yard: YardCode): string {
-  if (yard === "DP" || yard === "PB") {
-    if (c.status === "USABLE") return "c-USE";
-    if (c.status === "GO") return "c-GO";
-    if (/^(HIGH|HPM)$/.test(c.status)) return "c-HPM";
-    return "c-NOGO";
+/**
+ * Which colours a map uses, as the old screens do:
+ * - "condition": the yard update maps (VHYT05I, 41I, 51I, 71I, 91I, 106I, VHIC02): GiveAColor, by the car's condition;
+ * - "millbrae": Millbrae inquiry (VHYT80IS-COLOR): its own home-yard colours, each on its own background;
+ * - "millbrae-update": Millbrae update (VHYT81I): every car box a white button with brown text, no colour by car;
+ * - "home": every other map (inquiry maps, shop maps VHYT101I / VHYT61I too): by home yard (COLOR groups / dy100Color).
+ */
+export type ColourScheme = "home" | "condition" | "millbrae" | "millbrae-update";
+export function colourScheme(yard: YardCode, shop: boolean, update: boolean): ColourScheme {
+  if (yard === "MB" && !shop) return update ? "millbrae-update" : "millbrae";
+  return update && !shop ? "condition" : "home";
+}
+export const colourByCondition = (yard: YardCode, shop: boolean, update: boolean) => colourScheme(yard, shop, update) === "condition";
+
+const HOMES = ["CY", "DY", "RY", "HY"];
+/**
+ * a car's colour class: c-GO / c-HPM / c-USE / c-NOGO by condition; c-MBU (Millbrae update); c-MB-CY ... c-MB-XX (Millbrae
+ * inquiry); else c-CY / c-DY / c-RY / c-HY / c-XX (another home yard: black). `true` means "condition" (older callers).
+ */
+export function carClass(c: MapCar, scheme: ColourScheme | boolean = "home"): string {
+  const s: ColourScheme = scheme === true ? "condition" : scheme === false ? "home" : scheme;
+  if (s === "condition") {
+    const k = c.condition || (c.status === "GO" ? "go" : c.status === "USABLE" ? "usable" : /^(HIGH|HPM)$/.test(c.status) ? "go-pm-due" : "not-usable");
+    return k === "go" ? "c-GO" : k === "go-pm-due" ? "c-HPM" : k === "usable" ? "c-USE" : "c-NOGO";
   }
-  return "c-" + (["CY", "DY", "RY", "HY"].includes(c.home) ? c.home : "XX");
+  if (s === "millbrae-update") return "c-MBU";
+  const home = HOMES.includes(c.home) ? c.home : "XX";
+  return s === "millbrae" ? "c-MB-" + home : "c-" + home;
+}
+
+/**
+ * What a car box shows. Millbrae's boxes are tiny (spec.tiny): the old screen shows only the car's orientation mark there
+ * ({ v V } ...), the car number is in the box's tooltip; every other map shows the old map's label (mark and number).
+ */
+export function cellText(c: MapCar, spec: MapSpec): string {
+  if (!spec.tiny) return c.text;
+  const t = c.text.replace(/^\$/, "");
+  return (/^[({<v]/.exec(t) || /[)}>V]$/.exec(t) || [c.car])[0];
 }

@@ -12,6 +12,8 @@ function ctx() {
 export function fitText(cv: HTMLElement, z: number) {
   const measure = ctx();
   if (!measure) return;
+  // Millbrae: every word has its exact size and place in the reference's own rules (reference.css, keyed on data-map)
+  if (cv.matches('[data-map="yard:MB"]')) return;
   const els = [...cv.querySelectorAll<HTMLElement>(".cell, .tlabel, .tag, .mbox, .mtxt:not(.gothic)")]
     .filter(e => e.offsetWidth && (e.textContent ?? "").trim() && !e.closest(".legend-box"));
   if (!els.length || !z) return;

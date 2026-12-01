@@ -3,6 +3,7 @@
  * records the result (zoom, the window's and the canvas's inline style, the page width it was laid out for) in
  * public/data/frames.json, and this frame takes it over, scaled to the page width the user has now. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { alignCards, spread, unspread } from "./spread";
 import type { ScreenDef } from "./types";
 
 export type FrameInfo = { key: string; zoom: number; win: string; cv: string; cls: string; deskW: number; winW: number };
@@ -58,20 +59,38 @@ export function ScreenFrame({ def, userZoom = 1, children, overlay, live }: { de
   useEffect(() => { let on = true; loadFrames().then(f => { if (on) setInfo(f[def.key] || null); }); return () => { on = false; }; }, [def.key]);
   const deskW = useDeskWidth();
   const winRef = useRef<HTMLDivElement>(null), cvRef = useRef<HTMLDivElement>(null);
+  const [fitZ, setFitZ] = useState<number | null>(null);
   const fit = !/\b(map|maximized)\b/.test(info?.cls || def.cls || "") && !/signon/i.test(def.key);
+  // a form (not a menu) spreads to the page width as the reference does: same zoom, its cards and gaps stretch sideways
+  const spreads = fit && userZoom === 1 && /\bform\b/.test(info?.cls || def.cls || "") && !/\b(menu|webwin)\b/.test(info?.cls || def.cls || "");
+  const baseW = info ? parseFloat(parseStyle(info.cv).width as string) || def.cw : def.cw;
   useLayoutEffect(() => {
     const win = winRef.current, cv = cvRef.current; if (!fit || !win || !cv) return;
-    cardFit(win, cv);
+    const lay = () => {
+      if (spreads) {
+        // the reference's zoom (WM.scale): as big as 115%, smaller only when the window would not fit the page's height or width
+        const fr = win.parentElement?.getBoundingClientRect(), foot = (document.querySelector(".mm-foot") as HTMLElement | null)?.offsetHeight || 0;
+        const availH = window.innerHeight - Math.max(0, fr?.top ?? 0) - 14 - foot, zH = availH / (win.offsetHeight || 1);
+        const zW = Math.min(1.15, (window.innerWidth - 16) / (baseW + 2));
+        const zFit = zH < .92 && zH >= .74 ? zH : Math.max(.92, Math.min(1.15, zH)), z = Math.round(Math.max(.3, Math.min(zW, zFit)) * 1000) / 1000;
+        if (z !== fitZ) { setFitZ(z); return; }
+        spread(win, cv, baseW); if (alignCards(cv)) return;
+      } else unspread(win, cv, baseW);
+      cardFit(win, cv);
+    };
+    lay();
     // the contents change (data arrives, a window of the page opens): fit again, once things settle
-    let t = 0; const later = () => { clearTimeout(t); t = window.setTimeout(() => cardFit(win, cv), 80); };
+    let t = 0; const later = () => { clearTimeout(t); t = window.setTimeout(lay, 80); };
     const mo = new MutationObserver(later); mo.observe(cv, { childList: true, subtree: true, characterData: true });
-    return () => { mo.disconnect(); clearTimeout(t); };
+    window.addEventListener("resize", later);
+    return () => { mo.disconnect(); clearTimeout(t); window.removeEventListener("resize", later); };
   });
   if (info === undefined) return null;
   const cls = (info?.cls || def.cls || "win").replace(/\b(inactive|minimized|maximized)\b/g, "").replace(/\s+/g, " ").trim();
   // the reference's zoom at the page width it was captured with; a narrower or wider page scales it the same way
   const avail = deskW - 48;
-  const base = info ? info.zoom * (info.deskW && deskW ? Math.min(1.3, deskW / info.deskW) : 1) : Math.min(1.15, Math.max(.4, avail / (def.cw + 2)));
+  // a form keeps the reference's own zoom and spreads sideways instead (spread.ts); anything else scales with the page width
+  const base = info ? (spreads ? (fitZ ?? info.zoom) : info.zoom * (info.deskW && deskW ? Math.min(1.3, deskW / info.deskW) : 1)) : spreads && fitZ ? fitZ : Math.min(1.15, Math.max(.4, avail / (def.cw + 2)));
   const zoom = Math.max(.1, base * userZoom);   // very wide screens (VHYT11I, 6992px) are drawn as small as the reference draws them
   const winStyle: CSSProperties = { ...(info ? parseStyle(info.win) : { width: def.cw + 2 }), zoom };
   const cvStyle: CSSProperties = info ? parseStyle(info.cv) : { width: def.cw, height: def.ch };

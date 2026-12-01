@@ -7,6 +7,7 @@ import { createM3D, type M3DStage } from "./m3dLegacy";
 import { drawPlanSource } from "./planSource";
 import "./map3d.css";
 import "./planSource.css";
+import "./millbrae3d.css";
 
 /** a car row as the 3D module reads the yard data: [car text, home, from train, status, high PM, orientation] or 0 */
 type Row = [string, string, string, string, number, string] | 0;

@@ -3,7 +3,7 @@
  * Every car of the yard is shown: a car no drawn box can hold is listed under "Other cars on this yard". */
 import { createPortal } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { fetchFleet, fetchLabels } from "@/features/yard-tracking/api";
+import { fetchConditions, fetchFleet, fetchLabels } from "@/features/yard-tracking/api";
 import { KNOWN } from "@/features/screens/registry";
 import { useApp } from "@/shared/lib/app-state";
 import { printCanvas } from "@/shared/lib/print";
@@ -13,7 +13,7 @@ import { mapScreen } from "./actions/screens";
 import { drawnCells, loadDrawing, loadSpec, type Drawing } from "./drawing";
 import { MapHeader } from "./MapHeader";
 import { MapPlan2D } from "./MapPlan2D";
-import { buildModel, type FleetTrack } from "./model";
+import { buildModel, colourByCondition, type FleetTrack } from "./model";
 import type { MapCar, MapModel, YardCode } from "./types";
 
 const Map3D = lazy(() => import("./three/Map3D"));
@@ -24,14 +24,17 @@ interface Loaded { drawing: Drawing; model: MapModel }
 
 /** reads the map and its cars; `fresh` asks the backend again */
 async function load(t: MapTarget, fresh: boolean): Promise<Loaded> {
-  const [drawing, spec, other, fleet, labels] = await Promise.all([
+  const update = t.mode === "update";
+  const [drawing, spec, other, fleet, labels, conditions] = await Promise.all([
     loadDrawing(t.yard, t.shop), loadSpec(t.yard, t.shop), loadDrawing(t.yard, !t.shop),
     fetchFleet(fresh), fetchLabels(t.yard),
+    // a yard's update map colours its cars by condition, as the old update screens do: the middleware's GiveAColor
+    colourByCondition(t.yard, t.shop, update) ? fetchConditions(t.yard) : Promise.resolve({}),
   ]);
   if (!drawing || !spec) throw new Error(`There is no ${t.shop ? "shop" : "yard"} map for ${t.yard}.`);
   const drawnAll = new Set([...drawnCells(drawing), ...drawnCells(other)]);
   const tracks = (fleet.fleet?.[t.yard] ?? []) as unknown as FleetTrack[];
-  return { drawing, model: buildModel(t.yard, t.shop, spec, tracks, labels, drawnAll) };
+  return { drawing, model: buildModel(t.yard, t.shop, spec, tracks, labels, drawnAll, { update, conditions }) };
 }
 
 /** the map view the user last chose: 3D unless 2D was picked (the reference's rule) */
@@ -131,7 +134,7 @@ export function YardMapPage({ map, navWidth }: { map: MapTarget; navWidth: numbe
       if (row && b) { row.appendChild(b); moved = b; clearInterval(t); }
     }, 200);
     return () => { clearInterval(t); moved?.remove(); };
-  }, [is3d, data]);
+  }, [is3d, data, full]);   // full screen on / off draws the map card again, with a new Reset view
 
   useEffect(() => {
     if (!printing) return;
@@ -146,8 +149,11 @@ export function YardMapPage({ map, navWidth }: { map: MapTarget; navWidth: numbe
   }, [printing]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const onCar3d = useCallback((c: MapCar) => actions.onCar(c, c.track, c.position), [actions]);
-  const title = data?.drawing.title ?? (map.shop ? "Shop Map" : "Yard Map");
-  const code = data?.drawing.code ?? "";
+  // an update map is headed with its own screen's code and title (spec.uid: "VHYT81I - Millbrae Storage Update Map"), as the
+  // reference heads it; an inquiry map with the drawing's
+  const upd = mode === "update" ? /^\s*(\S+)\s+-\s+(.+?)\s*$/.exec(String(data?.model.spec.uid ?? "")) : null;
+  const title = upd ? upd[2] : data?.drawing.title ?? (map.shop ? "Shop Map" : "Yard Map");
+  const code = upd ? upd[1] : data?.drawing.code ?? "";
   const message = actions.message || note;
 
   const stage = (
@@ -214,7 +220,8 @@ export function YardMapPage({ map, navWidth }: { map: MapTarget; navWidth: numbe
     : (
       <>
         <div className="fixed right-6 top-16 z-[40] px-6" style={{ left: navWidth }}><PageHead title={title} code={code || undefined} /></div>
-        <div className="fixed bottom-0 right-4 top-[166px] z-[40] overflow-hidden rounded-t-2xl" style={{ left: navWidth + 16 }}>{stage}</div>
+        {/* ends above the fixed footer line (.mm-foot, 34px), so the map's own button row at its bottom is never hidden behind it */}
+        <div className="fixed bottom-[42px] right-4 top-[166px] z-[40] overflow-hidden rounded-2xl" style={{ left: navWidth + 16 }}>{stage}</div>
       </>);
 }
 export default YardMapPage;

@@ -29,6 +29,8 @@ export interface MapCar {
   moveReason?: string;
   track: string;         // MARIS track (sub-location) the car is on, as the backend names it
   position: number;      // 1-based position on that MARIS track
+  /** the update map's condition (GiveAColor): "go" | "go-pm-due" | "usable" | "not-usable"; only on the yard update maps */
+  condition?: string;
 }
 
 /** one map, ready to draw: every drawn box filled from MARIS data, and the cars no box exists for */
@@ -40,4 +42,8 @@ export interface MapModel {
   cells: Record<string, (MapCar | null)[]>;
   /** cars of this yard that no drawn box (on the yard map or the shop map) can show, e.g. T-95, Millbrae TM4-TM7: never dropped */
   others: MapCar[];
+  /** colour the cars by condition (a yard's update map) instead of by home yard */
+  byCondition?: boolean;
+  /** the map's colour scheme (model.ts colourScheme); unset: by home yard */
+  scheme?: "home" | "condition" | "millbrae" | "millbrae-update";
 }

@@ -306,8 +306,14 @@ export function createM3D(env) {
       for (let i = 0; i < seedText.length; i++) { h = Math.imul(h ^ seedText.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
       return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
     }
-    const STATUS = { cy: { color: "#4148c4", name: "Concord" }, dy: { color: "#da3832", name: "Daly City" }, ry: { color: "#b07d5d", name: "Richmond" }, hy: { color: "#55ae58", name: "Hayward" }, xx: { color: "#7b8aa0", name: "Other" } };
-    const SHORT = { cy: "Concord", dy: "Daly City", ry: "Richmond", hy: "Hayward", xx: "Other" };
+    const STATUS = { cy: { color: "#4148c4", name: "Concord" }, dy: { color: "#da3832", name: "Daly City" }, ry: { color: "#b07d5d", name: "Richmond" }, hy: { color: "#55ae58", name: "Hayward" }, xx: { color: "#2b3038", name: "Other home yard" },
+      // a yard update map's colours (the old GiveAColor): by condition instead of home yard
+      go: { color: "#1f2a37", name: "GO" }, pm: { color: "#96501e", name: "GO & high PM hours" }, use: { color: "#2f3cc0", name: "USABLE" }, ng: { color: "#d92d20", name: "NO GO, TI, PM, etc." },
+      // Millbrae: the update map VHYT81I has no colour by car (brown on white); the inquiry map VHYT80I its own home-yard colours
+      mbu: { color: "#a52a2a", name: "Car" },
+      mcy: { color: "#e0c400", name: "Concord" }, mdy: { color: "#ff0000", name: "Daly City" }, mry: { color: "#ff8c00", name: "Richmond" }, mhy: { color: "#00c000", name: "Hayward" }, mxx: { color: "#2b3038", name: "Other home yard" } };
+    const HOME_KEYS = ["cy", "dy", "ry", "hy", "xx"], COND_KEYS = ["go", "pm", "use", "ng"], MBU_KEYS = ["mbu"], MBI_KEYS = ["mcy", "mdy", "mry", "mhy", "mxx"];
+    const SHORT = { cy: "Concord", dy: "Daly City", ry: "Richmond", hy: "Hayward", xx: "Other", go: "GO", pm: "GO & PM", use: "Usable", ng: "No go", mbu: "Cars", mcy: "Concord", mdy: "Daly City", mry: "Richmond", mhy: "Hayward", mxx: "Other" };
     const HOLDS = ["NO GO", "AWPART", "PM", "MODHLD", "ENGHLD", "TI"];
     /* the statuses the Update maps carry, so the Inquiry maps of the same yard show them too */
     const BASE = {};
@@ -353,7 +359,10 @@ export function createM3D(env) {
           else if (x < .43) { stat = HOLDS[Math.min(HOLDS.length - 1, Math.floor((x - .27) / .16 * HOLDS.length))]; demo = true; }
         }
       }
-      return { text, stat, pm, demo, home: hm ? MV_HOME[hm[1]][0] : "", g: hm ? hm[1].toLowerCase() : "xx" };
+      const cd = /\bc-(GO|HPM|USE|NOGO)\b/.exec(cls);   // a yard update map: coloured by condition
+      const mb = /\bc-MB(U|-CY|-DY|-RY|-HY|-XX)\b/.exec(cls);   // Millbrae: its own colours
+      const g = mb ? (mb[1] === "U" ? "mbu" : "m" + mb[1].slice(1).toLowerCase()) : cd ? { GO: "go", HPM: "pm", USE: "use", NOGO: "ng" }[cd[1]] : hm ? hm[1].toLowerCase() : "xx";
+      return { text, stat, pm, demo, home: hm ? MV_HOME[hm[1]][0] : "", g };
     }
     /* the Update maps show the same statuses in the flat plan */
     function dressPlan(f, vid) {
@@ -657,7 +666,7 @@ export function createM3D(env) {
       const legend = mk("div", "x3d-card x3d-info",
         '<div class="x3d-ihead"><div><h4>Show cars</h4><small class="x3d-sum"></small></div>' +
         '<button type="button" class="x3d-x" title="Hide this panel" aria-label="Hide the tracks panel">&times;</button></div>' +
-        '<div class="x3d-chips">' + Object.keys(STATUS).map(k =>
+        '<div class="x3d-chips">' + (root.querySelector(".canvas.cond") ? COND_KEYS : root.querySelector(".canvas.mbu") ? MBU_KEYS : root.querySelector(".canvas.mbi") ? MBI_KEYS : HOME_KEYS).map(k =>
           `<button type="button" class="x3d-chip" data-k="${k}" aria-pressed="true" title="${STATUS[k].name} - click to show or hide these cars"><i style="background:${STATUS[k].color}"></i>${SHORT[k]}<b data-n="${k}">0</b></button>`).join("") + "</div>" +
         '<div class="x3d-list" role="list"></div>');
       const reopen = mk("button", "x3d-card x3d-open", "Track cars"); reopen.type = "button"; reopen.title = "Show the track cars panel";
@@ -801,6 +810,7 @@ export function createM3D(env) {
         const m = new THREE.Mesh(g, topInk); m.renderOrder = 22; extras.add(m);
       }
       if (root.querySelector('.canvas[data-map="yard:MB"]')) mats.pad = new THREE.MeshBasicMaterial({ map: dashSlotTex(), transparent: true, depthWrite: false, toneMapped: false });   // Millbrae: empty positions show "-"
+      const pbOnly = !!root.querySelector('.canvas[data-map="yard:PB"]');
       const mbYard = !!root.querySelector('.canvas[data-map="yard:MB"]'), pbYard = !!root.querySelector('.canvas[data-map="yard:PB"], .canvas[data-map="DP"]'), dyOnly = !!root.querySelector('.canvas[data-map="shop:DY"]'), dyInk = !!root.querySelector('.canvas[data-map="shop:DY"], .canvas[data-map="RY"]'), ryShop = isShop && !!root.querySelector('.canvas[data-map="RY"]'), ydYard = !isShop && !!root.querySelector('.canvas[data-map="RY"], .canvas[data-map="yard:DY"]');   // Richmond shop gets the same 3D treatment if (dyInk) { mats.ink.depthWrite = false; mats.ink.transparent = true; }
       const isTrack = col => { const [r, g, b] = rgb(col); return b > r + 40 && b >= g; };
       let hyMain = null;                                                                            // Hayward Yard: where the A2 and A1 main line tracks were laid (world z), for their captions
@@ -866,6 +876,21 @@ export function createM3D(env) {
             lay(filletPts(tt.p.slice(0, -1).map(P0).concat([[wx(c1.x), wz(c1.y + c1.h / 2)]]), .9));               // the top track curves in to TT and its row
             lay(filletPts(te.p.concat(t0.p).map(P0), .9));                                                         // and the next one runs on as the TEST TRACK, unbroken
             aL.concat([tt, te, t0]).forEach(o => skipEl.add(o.e));
+            // the TF-01 and TF-02 leads: the 2D draws four lines fanning in from the left; in 3D the outer two are laid as the
+            // two leads, running straight along each row's centre line and joined to its first car box
+            const tfRow = t => [...root.querySelectorAll(`.cell[data-track="${t}"]`)].filter(own).map(box).sort((a, b) => a.x - b.x)[0];
+            const r1 = tfRow("TF-01"), r2 = tfRow("TF-02");
+            const leads = pls.filter(o => o.p.length >= 4 && o.p[0][0] < 40 && mx(o) > 250 && mx(o) < 320 && o.p[o.p.length - 1][1] > yA1 + 5 && o.p[o.p.length - 1][1] < yA1 + 70)
+              .sort((a, b) => a.p[a.p.length - 1][1] - b.p[b.p.length - 1][1]);
+            if (r1 && r2 && leads.length >= 2) {
+              const join = (o, c) => { const zc = wz(c.y + c.h / 2), xc = wx(c.x), w = o.p.map(P0), zEnd = w[w.length - 1][1], dz = zc - zEnd;
+                // keep the curve's shape, moved so its straight run lies on the row; the straight run ends at the row's first box
+                const pts = w.map(([x, z]) => [x, z + dz]).filter(([x]) => x < xc - .05);
+                const k = pts.findIndex(([, z]) => Math.abs(z - zc) < .08); const out = (k >= 0 ? pts.slice(0, k + 1) : pts).map(q => q.slice());
+                out[out.length - 1][1] = zc; out.push([xc, zc]); lay(filletPts(out, .9)); };
+              join(leads[0], r1); join(leads[leads.length - 1], r2);
+              leads.forEach(o => skipEl.add(o.e));
+            }
           }
         }
         const cyYard = !isShop && !!root.querySelector('.canvas.yardmap.map-exact[data-map="CY"]');
@@ -1801,7 +1826,7 @@ export function createM3D(env) {
       const lampMat = {};
       Object.keys(STATUS).forEach(k => { lampMat[k] = new THREE.MeshBasicMaterial({ color: STATUS[k].color, toneMapped: false }); });
       st.lamps = signals.map(([x, z, tid]) => { const m = new THREE.Mesh(lampGeo, lampMat.hy); m.position.set(x, .74, z); scene.add(m); return { m, tid }; });
-      const RANK = { cy: 0, dy: 0, ry: 0, hy: 0, xx: 0 };
+      const RANK = { cy: 0, dy: 0, ry: 0, hy: 0, xx: 0, go: 0, pm: 1, use: 2, ng: 3, mbu: 0, mcy: 0, mdy: 0, mry: 0, mhy: 0, mxx: 0 };
       function worst(tid) { let g = "hy"; st.cars.forEach((q, e) => { if (q.g && tk(e) === tid && RANK[q.g] > RANK[g]) g = q.g; }); return g; }
 
       /* track tags, labels and boxes: raised tags; clickable when the map makes them clickable */
@@ -1890,6 +1915,8 @@ export function createM3D(env) {
         texts.forEach(e => {
           const b = box(e); if (!inside(b)) return;
           { const sh = dyOnly && { "PIT": [0, -8] }[e.dataset.cap]; if (sh) { b.x += sh[0]; b.y += sh[1]; } }
+          const capT = capLines(e).join(" ");
+          if (pbOnly && capT === "D" && b.x > W * .7) b.y += 20;   // Pittsburg 3D: the C88-3 switch's D under the end of its curve, at the start of ST STORAGE 3 (not on the curve)
           if (ryShop && e.dataset.cap === "BP-0A") b.x -= 9;   // Richmond 3D: BP-0A clear of its box and the track through it
           if (mbYard && /SOUTH|NORTH/.test(e.dataset.cap || "")) b.y += 22;   // Millbrae 3D: SOUTH / NORTH a little lower   // Daly City 3D: RR-2A / RR-2B in the open gaps beside their boxes, clear of the tracks
           const cs = getComputedStyle(e), dirCap = (mbYard || !!root.querySelector('.canvas[data-map="yard:PB"]')) && /SOUTH|NORTH/.test(e.dataset.cap || "") ? (/SOUTH/.test(e.dataset.cap) ? "S" : "N") : "", lines = dirCap ? [dirCap === "S" ? "SOUTH" : "NORTH"] : capLines(e); if (!lines.length) return;
@@ -1911,11 +1938,13 @@ export function createM3D(env) {
               if (q && Math.abs(b.x + b.w / 2 - (q.x + q.w / 2)) < q.w) best = (q.y + q.h / 2) * SZ + q.h * .62 - ly; }
             e._dy = best / SZ; placed.push({ x0: lx0, x1: lx1, y0: ly + best, y1: ly + best + hgt }); }
           // each caption is its own label at its 2D place on the ground, drawn after the cars so none of them hides it
-          const fs = parseFloat(cs.fontSize) || 10, lh = (parseFloat(cs.lineHeight) || fs * 1.2) * (/^(C80|L-30)/.test(e.dataset.cap || "") ? SZ : 1), midLines = cs.textAlignLast === "center", center = cs.textAlign === "center" || midLines;   // a two-name box: each name centred in its own half (the ground is stretched by SZ front to back)
-          const font = dirCap ? "700 " + cs.fontSize + " Georgia, 'Times New Roman', serif" : cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; g.font = font;
+          // a two-name box (Dublin L-30, Pittsburg C80): each name bold and centred in its own half of the box
+          const twoBox = /^(C80|L-30) \d (C80|L-30) \d$/.test(capT) ? [...root.querySelectorAll(".map-svg rect")].map(box).find(q => b.x + b.w / 2 > q.x && b.x + b.w / 2 < q.x + q.w && b.y + b.h / 2 > q.y && b.y + b.h / 2 < q.y + q.h) : null;
+          const fs = twoBox ? Math.min(11, twoBox.h * .33) : parseFloat(cs.fontSize) || 10, lh = twoBox ? twoBox.h / 2 * SZ : (parseFloat(cs.lineHeight) || fs * 1.2), midLines = !!twoBox || cs.textAlignLast === "center", center = cs.textAlign === "center" || midLines;   // (the ground is stretched by SZ front to back)
+          const font = dirCap ? "700 " + cs.fontSize + " Georgia, 'Times New Roman', serif" : twoBox ? "700 " + fs + "px " + cs.fontFamily : cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily; g.font = font;
           const tw = Math.max(...lines.map(q => g.measureText(q).width)) + 4 + (dirCap ? 30 : 0), th = lines.length * lh + 2, K2 = 4;
           const lc = document.createElement("canvas"); lc.width = Math.ceil(tw * K2); lc.height = Math.ceil(th * K2);
-          const lg = lc.getContext("2d"); lg.scale(K2, K2); lg.font = font; lg.textBaseline = "top"; lg.textAlign = "left"; if (pocket) { lg.fillStyle = "rgba(255,255,255,.88)"; lg.beginPath(); lg.roundRect ? lg.roundRect(0, 0, tw, th, 3) : lg.rect(0, 0, tw, th); lg.fill(); } lg.fillStyle = hex(cs.color);   // RR-2 POCKET: a white plate, readable over the track
+          const lg = lc.getContext("2d"); lg.scale(K2, K2); lg.font = font; lg.textBaseline = "top"; lg.textAlign = "left"; if (pocket) { lg.fillStyle = "rgba(255,255,255,.88)"; lg.beginPath(); lg.roundRect ? lg.roundRect(0, 0, tw, th, 3) : lg.rect(0, 0, tw, th); lg.fill(); } lg.fillStyle = twoBox ? "#34445c" : hex(cs.color);   // RR-2 POCKET: a white plate, readable over the track
           if (dirCap) {                                          // Millbrae: SOUTH / NORTH with the black arrowhead, as on the 2D map
             const ah = Math.min(th - 2, 13), ay = (th - ah) / 2, aw = ah * 22 / 13, ax = dirCap === "S" ? 2 : tw - 2 - aw, fl = dirCap === "N";
             const P = (x, y) => [fl ? ax + aw - x * aw / 22 : ax + x * aw / 22, ay + y * ah / 13];
@@ -1926,7 +1955,8 @@ export function createM3D(env) {
           let pxC = null; if (pocket) { const zc = ((b.y + b.h / 2) * SZ - H * SZ / 2) / K, x0 = wx(b.x - tw / 2); let bx = null;   // RR-2 POCKET: centred on the track it lies over
             laid.forEach(([pts]) => { for (let i = 1; i < pts.length; i++) { const [ax, az] = pts[i - 1], [cx, cz] = pts[i]; if ((az - zc) * (cz - zc) > 0 || az === cz) continue; const x = ax + (cx - ax) * (zc - az) / (cz - az); if (Math.abs(x - x0) < 4 && (bx === null || Math.abs(x - x0) < Math.abs(bx - x0))) bx = x; } });
             if (bx !== null) pxC = bx * K + W / 2; }
-          let rl = rrpLeft(e.dataset.cap, tw), lx = rl !== null ? rl : gapC !== null ? gapC - tw / 2 : pocket ? (pxC !== null ? pxC - tw / 2 : b.x - tw) : center ? b.x + b.w / 2 - tw / 2 : b.x - 2 - dyBP(e), ly = (b.y + b.h / 2) * SZ - (/^(C80|L-30)/.test(e.dataset.cap || "") ? th / 2 - 1 : b.h / 2) + (e._dy || 0) * SZ - 1;
+          let rl = rrpLeft(e.dataset.cap, tw), lx = rl !== null ? rl : gapC !== null ? gapC - tw / 2 : pocket ? (pxC !== null ? pxC - tw / 2 : b.x - tw) : center ? b.x + b.w / 2 - tw / 2 : b.x - 2 - dyBP(e), ly = (b.y + b.h / 2) * SZ - b.h / 2 + (e._dy || 0) * SZ - 1;
+          if (twoBox) { lx = twoBox.x + twoBox.w / 2 - tw / 2; ly = (twoBox.y + twoBox.h / 2) * SZ - th / 2; }
           { const ab = dyAbove(e.dataset.cap, tw, th); if (ab) { lx = ab.lx; ly = ab.ly; } }
           if (ydYard && lines.length > 1) { let ay = null; root.querySelectorAll(".map-svg line[marker-end]").forEach(a => { const q = box(a), y1 = q.y + q.h / 2, x1 = q.x + q.w;   // Richmond / Daly City yards: a two-line caption centred on the level arrow leaving it, as 2D shows it
             if (q.h < 6 && x1 > b.x - 15 && x1 < b.x + b.w + 15 && y1 > b.y - 5 && y1 < b.y + b.h + 20) ay = y1; }); if (ay !== null) { ly = ay * SZ - 1 - Math.max(0, (lh - fs) / 2) - fs / 2 - lh * (lines.length - 1) / 2; e._onInk = true; } }
@@ -2044,7 +2074,7 @@ export function createM3D(env) {
         if (!car) return;
         const grp = new THREE.Group(); grp.position.set(q.x, .1, q.z); grp.rotation.y = -q.G.ang;
         const len = q.G.len, wid = q.G.wid;
-        const roof = new THREE.MeshStandardMaterial({ map: labelTex(car.text, { fg: "#10202f", bg: [mixW(STATUS[grpK].color, .18), STATUS[grpK].color], ar: (len * .72) / (wid * .6), font: MONO, r: 18 }), roughness: .45, metalness: .15 });
+        const roof = new THREE.MeshStandardMaterial({ map: labelTex(car.text, { fg: /^(xx|go|mbu|mxx)$/.test(grpK) ? "#ffffff" : "#10202f", bg: [mixW(STATUS[grpK].color, .18), STATUS[grpK].color], ar: (len * .72) / (wid * .6), font: MONO, r: 18 }), roughness: .45, metalness: .15 });
         const bodyM = buildCar(grp, len, wid, grpK, roof);
         if (false) { const halo = new THREE.Mesh(ringGeo, mats.halo); halo.rotation.x = -Math.PI / 2; halo.scale.set(len * .6, wid * .95, 1); halo.position.y = .012; grp.add(halo); }
         bodyM.userData = { dom: e, kind: "car", grp, text: car.text, base: .1, g: grpK };
@@ -2089,7 +2119,7 @@ export function createM3D(env) {
         legend.querySelector(".x3d-sum").textContent = Object.values(n).reduce((a, b) => a + b, 0) + " cars · " + tracks + " tracks · " + pos + " positions";
       }
       function counts() {
-        const n = { cy: 0, dy: 0, ry: 0, hy: 0, xx: 0 }; st.cars.forEach(q => { if (q.g) n[q.g]++; });
+        const n = Object.fromEntries(Object.keys(STATUS).map(k => [k, 0])); st.cars.forEach(q => { if (q.g) n[q.g]++; });
         legend.querySelectorAll("b[data-n]").forEach(b => { b.textContent = n[b.dataset.n]; });
         st.lamps.forEach(l => { l.m.material = lampMat[worst(l.tid)]; });
         listInfo(n);

@@ -343,3 +343,11 @@ html[data-theme=dark] .m3d-host {
 /* the "Reset view" button (the old map card's button style) */
 .m3d-host .mv-b { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line2); background: #fff; color: var(--navy); font: 600 13px Roboto, Arial, sans-serif; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .m3d-host .mv-b:hover { background: var(--sky); border-color: var(--blue); color: var(--blue); }
+
+/* a yard update map's condition colours (GiveAColor) in the tracks panel */
+.mvx-view .x3d-bar i.k-go { background: #1f2a37; } .mvx-view .x3d-bar i.k-pm { background: #96501e; }
+.mvx-view .x3d-bar i.k-use { background: #2f3cc0; } .mvx-view .x3d-bar i.k-ng { background: #d92d20; }
+.mvx-view .x3d-bar i.k-xx { background: #2b3038; }
+/* Millbrae's colours in the tracks panel */
+.mvx-view .x3d-bar i.k-mbu { background: #a52a2a; } .mvx-view .x3d-bar i.k-mcy { background: #e0c400; } .mvx-view .x3d-bar i.k-mdy { background: #ff0000; }
+.mvx-view .x3d-bar i.k-mry { background: #ff8c00; } .mvx-view .x3d-bar i.k-mhy { background: #00c000; } .mvx-view .x3d-bar i.k-mxx { background: #2b3038; }

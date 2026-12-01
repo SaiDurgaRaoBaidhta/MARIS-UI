@@ -2,10 +2,10 @@
  * tags, captions, the SVG track lines), with every cell filled from the map model. The 3D module reads its geometry from
  * this DOM (positions, sizes, line paths), so the 3D yard comes out the same as in the old viewer. */
 import type { MapCar, MapModel, MapSpec } from "../types";
+import { carClass, cellText, colourScheme } from "../model";
 
 const SVGNS = "http://www.w3.org/2000/svg";
 const BLUE1 = "#3f8ad8";
-const HOME_YARDS = ["CY", "DY", "RY", "HY"];
 const px = (n: number) => n + "px";
 
 type Style = Partial<CSSStyleDeclaration> | null | undefined;
@@ -17,15 +17,6 @@ function el(tag: string, cls?: string | null, style?: Style, text?: string | nul
   return e;
 }
 
-/** the old viewer's carClass: home-yard colour on the inquiry maps, GO / USABLE / NO GO on the update maps of DP and PB */
-function carClass(c: MapCar, upd: boolean, yard: string): string {
-  if (upd || yard === "DP" || yard === "PB") {
-    if (c.status === "GO") return "c-GO";
-    if (c.status === "USABLE") return "c-USE";
-    return "c-NOGO";
-  }
-  return "c-" + (HOME_YARDS.includes(c.home) ? c.home : "XX");
-}
 
 export interface PlanSource {
   /** the frame the 3D module works with (f), holding root > .mvwin > .canvas */
@@ -45,7 +36,9 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
   const f = el("div", "fit m3d-src") as PlanSource["f"];
   const root = el("div", "mv-root");
   const win = el("div", "mvwin");
-  const cv = el("div", "canvas " + (update ? "upd" : "inq"), { position: "relative", width: px(Math.round((spec.x2 - spec.x1) * s)), height: px(Math.round((spec.y2 - spec.y1) * s)) });
+  // the old screens' colours: by condition on a yard's update map, by home yard on every other map (the 3D stage reads .cond)
+  const scheme = model.scheme ?? (model.byCondition ? "condition" : colourScheme(model.yard, model.shop, update)), byCondition = scheme === "condition";
+  const cv = el("div", "canvas " + (update ? "upd" : "inq") + ({ condition: " cond", millbrae: " mbi", "millbrae-update": " mbu", home: "" })[scheme], { position: "relative", width: px(Math.round((spec.x2 - spec.x1) * s)), height: px(Math.round((spec.y2 - spec.y1) * s)) });
   win.appendChild(cv); root.appendChild(win); f.appendChild(root);
   cv.classList.add(kind === "shop" || spec.font === "shop" ? "shop" : "yardmap");
   cv.dataset.map = kind + ":" + code;                       // the 3D module tells the maps apart by this (shop:DY, yard:MB …)
@@ -102,11 +95,12 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
     if (spec.dash) c.dataset.dash = "1";
     put(c, x, y);
     const car = model.cells[track]?.[idx] ?? null;
-    c.textContent = car ? car.text : (c.dataset.dash ? "-" : "");
+    c.textContent = car ? cellText(car, spec) : (c.dataset.dash ? "-" : "");
     if (car) {
-      c.classList.add(carClass(car, update, code));
+      const cls = carClass(car, scheme);
+      c.classList.add(cls);
       c.dataset.st = car.status;                // the real status (the old viewer seeded demo statuses here)
-      c.dataset.pm = "0";
+      c.dataset.pm = cls === "c-HPM" ? "1" : "0";
       cars.set(c, car);
     }
     c.dataset.yard = code; c.dataset.track = track; c.dataset.idx = String(idx);
@@ -140,6 +134,7 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
       const st = it[4];
       const e = el("div", typeof st === "string" ? "mtxt " + st : "mtxt", typeof st === "object" ? st as Style : null);
       e.innerHTML = str(1);
+      e.dataset.cap = (e.textContent ?? "").replace(/\s+/g, " ").trim();   // as the reference: its map CSS and the 3D stage's per-map caption rules key on it
       if (st && typeof st === "object" && (st as { textAlign?: string }).textAlign === "center") e.style.transform = "translateX(-50%)";
       put(e, n(2), n(3));
     } else if (t === "title") {
@@ -153,7 +148,7 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
       const e = el("div", "legend-box legend-card", { lineHeight: px(n(3)), fontSize: px(n(4)) });
       const sz = it[5] as { w: number; h: number } | undefined;
       if (sz) Object.assign(e.style, { width: px(S(sz.w)), height: "auto", minHeight: px(S(sz.h)), padding: "8px 12px" });
-      e.innerHTML = code === "DP" || code === "PB"
+      e.innerHTML = byCondition
         ? '<div class="cc">Car Color:</div><div class="go">GO</div><div class="pm">GO &amp; High PM Hours</div><div class="us">USABLE</div><div class="ng">NOGO, TI, PM, etc.</div>'
         : '<div class="hd">Car Home Yard</div><div class="cy">Concord</div><div class="dy">Daly City</div><div class="ry">Richmond</div><div class="hy">Hayward</div>';
       put(e, n(1), n(2));
