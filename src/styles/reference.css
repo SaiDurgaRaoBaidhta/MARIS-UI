@@ -2085,3 +2085,8 @@ html[data-theme="dark"] body .wv-act.wv-act:disabled, html[data-theme="dark"] bo
 
 /* the picked printer row: selected text keeps a visible highlight on the blue face (the browser's own blue highlight would vanish on it) */
 .k-tbl tbody tr.sel td::selection { background: rgb(255, 255, 255); color: rgb(0, 128, 192); }
+
+/* a screen zoomed in wider than the page: it starts at the page's left edge and the page scrolls sideways (the reference's r22-z / r22-zoomed);
+   centred, half of the overflow was off the left edge, where nothing can scroll to it, and the right edge was cut off */
+.frame.r22-z { justify-content: flex-start; }
+#desk.r22-zoomed { overflow-x: auto !important; }

@@ -17,6 +17,16 @@ describe("secondary repair inquiries (old VHSR05I, VHSR10I, VHSR11I, VHSR15I), d
     for (const code of ["VHSR05I", "VHSR10I", "VHSR11I", "VHSR15I", "VHSR01I", "VHSR08I", "VHSR02I", "VHSR09I", "VHSR03I", "VHSR04I"]) expect(CLEAN_PAGES[code]).toBeDefined();
   });
 
+  it("integer count boxes open at 0, not blank (old INIT/CLEAR empty the work area): Rec Found, Total Qty, Total Sub Job(s), Open Sub Doc(s)", async () => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/secondary-repair/stock-inquiry/options": () => ({ body: { statuses: [], longTermStorage: ["Y", "N"] } }) });
+    // first test to open VHSR05I / VHSR11I in this file: the pages keep their last list in module state
+    const first = renderScreen("VHSR05I"); await onScreen("VHSR05I");
+    expect(field("txtRecfound")).toHaveValue("0"); expect(field("txtTotqty")).toHaveValue("0");
+    first.unmount();
+    renderScreen("VHSR11I"); await onScreen("VHSR11I");
+    expect(field("txtTotalSubJobs")).toHaveValue("0"); expect(field("txtOpenSubDocs")).toHaveValue("0");
+  });
+
   it("inquiry stock lists the jobs of a stock; a job opens its history (VHSR10I) with Prv / Nxt", async () => {
     const mw = fakeMiddleware({ ...csrf,
       "GET /api/v1/secondary-repair/stock-inquiry/options": () => ({ body: { statuses: [{ code: "OPN", description: "OPEN" }], longTermStorage: ["Y", "N"] } }),
@@ -77,5 +87,17 @@ describe("secondary repair inquiries (old VHSR05I, VHSR10I, VHSR11I, VHSR15I), d
     await userEvent.click(button("Print"));
     expect(await screen.findByText("Job form sent to printer")).toBeInTheDocument();
     expect(mw.calls("/api/v1/secondary-repair/jobs/A12345/reprint")[0].body).toEqual({ doc: 1, printer: "SHOPHP1" });
+  });
+
+  it("reprint with a printer picked but no Job No. gives the old message and sends nothing (VHSR15IS-VALIDATE)", async () => {
+    const mw = fakeMiddleware({ ...csrf,
+      "GET /api/v1/secondary-repair/reprint/options": () => ({ body: { printers: [{ description: "SHOP", vtam: "SHOPHP1" }], defaultPrinter: null } }) });
+    renderScreen("VHSR15I"); await onScreen("VHSR15I");
+    await waitFor(() => expect(rowsOf("Container_Details1")[0]).toEqual(["SHOP", "SHOPHP1"]));
+    await userEvent.click(screen.getByText("SHOP"));
+    await userEvent.click(button("Print"));
+    expect(await screen.findByText("Enter a valid Job No.")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/secondary-repair/jobs//reprint")).toHaveLength(0);
+    expect(mw.calls("/reprint")).toHaveLength(0);
   });
 });

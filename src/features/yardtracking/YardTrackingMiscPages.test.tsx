@@ -69,6 +69,24 @@ describe("yard tracking windows (old VHYT31I, VHYT23I, VHYT22I, VHYT52I, VHYT54I
     expect(mw.calls("/api/v1/yard-tracking/pseudo-correction/retrieve")[0].body).toMatchObject({ row: 2 });
   });
 
+  it("opened from the Trouble Desk menu (no yard) it says so (WHICH-GUI VH001I), so the dispatch location and List are available; from a yard it does not", async () => {
+    const reply = () => ({ body: { yard: "", yardChoosable: true, message: "", trains: [] } });
+    let mw = fakeMiddleware({ "GET /api/v1/yard-tracking/pseudo-correction": reply });
+    const { unmount } = renderScreen("VHYT52I"); await onScreen("VHYT52I");
+    await waitFor(() => expect(mw.calls("/api/v1/yard-tracking/pseudo-correction").length).toBeGreaterThan(0));
+    expect(mw.calls("/api/v1/yard-tracking/pseudo-correction")[0].query.get("whichGui")).toBe("VH001I");
+    await waitFor(() => expect(field<HTMLSelectElement>("Drop-down_List1")).not.toBeDisabled());   // the dispatch location can be chosen
+    expect(button("List")).toHaveAttribute("aria-disabled", "true");                                  // List is there, off until a location is picked
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "CY");
+    await waitFor(() => expect(button("List")).not.toHaveAttribute("aria-disabled", "true"));
+    unmount();
+    mw = fakeMiddleware({ "GET /api/v1/yard-tracking/pseudo-correction": reply });
+    renderScreen("VHYT52I?yrdTrkgYrd=HY"); await onScreen("VHYT52I");
+    await waitFor(() => expect(mw.calls("/api/v1/yard-tracking/pseudo-correction").length).toBeGreaterThan(0));
+    expect(mw.calls("/api/v1/yard-tracking/pseudo-correction")[0].query.get("whichGui")).toBeNull();
+    expect(mw.calls("/api/v1/yard-tracking/pseudo-correction")[0].query.get("yard")).toBe("HY");
+  });
+
   it("force clears a train once the location is entered, and shows the old screen's message", async () => {
     const mw = fakeMiddleware({ "POST /api/v1/yard-tracking/force-clear": () => ({ body: { message: "Process started. Train 101 will be cleared to CY" } }) });
     renderScreen("VHYT54I"); await onScreen("VHYT54I");

@@ -20,3 +20,10 @@ export function boxWidth(style: CSSProperties): number | undefined {
   const w = typeof style.width === "number" ? style.width : typeof style.width === "string" && /px$/.test(style.width) ? parseFloat(style.width) : NaN;
   return Number.isFinite(w) ? w : undefined;
 }
+
+/** the part of a cell's box that shows: a table scrolls inside its own box (`.k-tbl { overflow: auto }`), so cells beyond the box's
+ *  edge (a 49-column table in a 1161px box) are not on the page, and must not make the page think its content is that wide */
+export function visiblePart(cell: { left: number; right: number }, box?: { left: number; right: number }): { left: number; right: number } {
+  if (!box) return cell;
+  return { left: Math.max(cell.left, box.left), right: Math.max(Math.min(cell.right, box.right), Math.max(cell.left, box.left)) };
+}

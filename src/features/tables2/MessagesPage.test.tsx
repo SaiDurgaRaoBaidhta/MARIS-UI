@@ -43,6 +43,21 @@ describe("MRS messages received (old VHCCS04I and its windows), drawn as the old
     expect(mw.calls("/api/v1/tables-2/messages/update")[0].body).toMatchObject({ tsMsgRcvd: "2026-11-14-10.15.00.000000", msgData: "NEW" });
   });
 
+  it("opens with only Update and Delete off (and the drop-downs filled from the backend); a pick turns Update on; View Details with no pick asks for a row", async () => {
+    routes();
+    renderScreen("VHCCS04I"); await onScreen("VHCCS04I");
+    await waitFor(() => expect(field<HTMLSelectElement>("Drop-down_List1").options.length).toBe(3));   // yards from /options
+    expect(field<HTMLSelectElement>("Drop-down_List4").options.length).toBe(2);
+    for (const c of ["Update", "Delete"]) expect(button(c)).toHaveAttribute("aria-disabled", "true");
+    for (const c of ["View Details", "List", "Clear", "Return", "Print"]) expect(button(c), c).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(button("View Details"));
+    expect(await screen.findByText("PLEASE SELECT AN ROW")).toBeInTheDocument();
+    await userEvent.click(button("List"));
+    await userEvent.click(await screen.findByText("201"));
+    expect(button("Update")).not.toHaveAttribute("aria-disabled", "true");
+    expect(button("Delete")).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("shows a refused list's old message", async () => {
     routes({ "POST /api/v1/tables-2/messages/list": () => ({ status: 400, body: { detail: "INVALID FROM DATE" } }) });
     renderScreen("VHCCS04I"); await onScreen("VHCCS04I");

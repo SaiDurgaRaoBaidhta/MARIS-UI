@@ -68,6 +68,19 @@ describe("Home Yard list shows ALL once, first", () => {
     expect(list.selectedOptions[0].text).toBe("ALL");
   });
 
+  it("nothing chosen yet shows a blank stand-in, not a copy of a yard of the list: ALL (and every yard) appears once in the opened list", async () => {
+    fakeMiddleware(base);
+    renderScreen("VHCBR1I"); await onScreen("VHCBR1I");
+    const list = field<HTMLSelectElement>("Drop-down_List1");
+    await waitFor(() => expect(list.options.length).toBeGreaterThan(2));
+    const texts = [...list.options].map(o => o.text.trim());
+    expect(texts).toEqual(["", "ALL", "CY", "DY", "HY", "RY"]);
+    expect(list.value).toBe("0");                                          // still "nothing chosen"
+    await userEvent.selectOptions(list, "1");
+    expect([...list.options].map(o => o.text.trim())).toEqual(["ALL", "CY", "DY", "HY", "RY"]);
+    expect(list.selectedOptions[0].text.trim()).toBe("ALL");
+  });
+
   const yardList = () => [...field<HTMLSelectElement>("Drop-down_List1").options].filter(o => o.value !== "0").map(o => o.text);
 
   it("item 1 is ALL and the middleware gets ALL, item 5 is RY (the number maps to the right yard)", async () => {

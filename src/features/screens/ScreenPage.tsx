@@ -39,7 +39,9 @@ export function ScreenPage({ screenKey, label }: { screenKey: string; label: str
     Promise.all([liveScreens(), fetchScreen(layoutKey(eglKey(code))).catch(() => null)])
       .then(([s, d]) => {
         const name = [...s].find(x => x === code.toUpperCase() || x === code.toUpperCase() + "I");
-        setLive(name && d && !d.menu ? name : false);
+        // a screen whose buttons only open other screens or go back (the Reports page VHMARI) has nothing to run on the engine: it would answer "not connected"
+        const w = Object.values(d?.wiring ?? {}), navOnly = w.length > 0 && w.every(x => !x.p.length) && w.some(x => x.to.length);
+        setLive(name && d && !d.menu && !navOnly ? name : false);
       });
   }, [code, screenKey]);
   if (clean) return <>{clean()}</>;

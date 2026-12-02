@@ -25,3 +25,11 @@ export const todayMdy = () => { const d = new Date(); return `${pad2(d.getMonth(
 
 /** the time now, HH:MM:SS */
 export const nowHms = () => { const d = new Date(); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
+
+/** what the old screens put in their user / date / time boxes at open and after Clear: the signed-on user's id (the old 8-character
+ * user group), today's date (MM-DD-YYYY) and the time now (HH:MM:SS), all read from one instant so they cannot straddle midnight */
+export const stampNow = (user: string | null | undefined) => {
+  const d = new Date();
+  return { user: (user ?? "").slice(0, 8), date: `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${d.getFullYear()}`,
+    time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` };
+};

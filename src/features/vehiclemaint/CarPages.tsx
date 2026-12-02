@@ -109,6 +109,8 @@ const CHG_LISTS: Record<string, string> = {
   "Drop-down_List1": "carType", "Drop-down_List9": "vehStat", "Drop-down_List11": "vehStatPrev", "Drop-down_List2": "homeYrd", "Drop-down_List3": "warInd",
   "Drop-down_List4": "atoPresentInd", "Drop-down_List5": "batteryReplInd", "Drop-down_List16": "batteryReplLoc", "Drop-down_List6": "lastPmLoc", "Drop-down_List12": "whereIsCar",
 };
+/** the only drop-down with entries before a car is found */
+const HOME_YARD = "Drop-down_List2";
 /** drop-downs the page fills from the API, with their record attribute */
 const CHG_FILLED = ["Drop-down_List7", "Drop-down_List8", "Drop-down_List10", "Drop-down_List13", "Drop-down_List14", "Drop-down_List15", "Drop-down_List17", "Drop-down_List18"] as const;
 const FILLED_FIELD: Record<(typeof CHG_FILLED)[number], string> = {
@@ -144,8 +146,10 @@ export function ChangeCarPage() {
   const widgets: Record<string, BoundWidget> = {
     Text1: { value: number },
     ...bindFields(CHG_TEXT, k => ({ value: shown(k), ...(locked(k) ? { enabled: false } : {}) })),
-    ...bindFields(CHG_LISTS, k => ({ value: str(edit[k]), ...(locked(k) ? { enabled: false } : {}) })),
+    // before a car is found only Home Yard has entries (VHVM03I-DBMAINT turns every other drop-down off); the rest fill when Find Car loads the car
+    ...Object.fromEntries(Object.entries(CHG_LISTS).map(([w, k]) => [w, !car && w !== HOME_YARD ? { items: [], selected: [0], enabled: false } : { value: str(edit[k]), ...(locked(k) ? { enabled: false } : {}) }])),
     ...Object.fromEntries(CHG_FILLED.map(w => { const { list, keys } = items(w); const k = FILLED_FIELD[w];
+      if (!car) return [w, { items: [], selected: [0], enabled: false }];
       return [w, { items: list, selected: [at(keys, str(edit[k]))], ...(locked(k) ? { enabled: false } : {}) }]; })),
     Push_Button1: { enabled: !!car },
   };

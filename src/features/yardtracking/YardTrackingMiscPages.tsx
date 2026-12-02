@@ -125,7 +125,10 @@ export function CarHistoryPrintPage() {
 export function PseudoCorrectionPage() {
   const app = useApp();
   const link = useLink();
-  const yard = link.yrdTrkgYrd ?? "", whichGui = link.whichGui ?? "";
+  const yard = link.yrdTrkgYrd ?? "";
+  // opened from the Trouble Desk menu (VH001I) it carries no yard: the old menu passes WHICH-GUI = "VH001I", which is what lets the dispatch
+  // location be chosen (ENABLE-YRD: drop-down and List). Without it the backend takes the screen as opened from a yard and hides List.
+  const whichGui = link.whichGui ?? (yard ? "" : "VH001I");
   const [data, setData] = useState<Trains | null>(null);
   const [location, setLocation] = useState("");
   const [row, setRow] = useState(0);

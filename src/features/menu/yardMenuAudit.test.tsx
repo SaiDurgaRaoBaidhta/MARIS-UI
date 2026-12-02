@@ -157,3 +157,40 @@ describe("a screen key with no layout", () => {
     expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent(/not in the source/);
   });
 });
+
+describe("Trouble Desk menu: Reports (Vehicle Management Audit Reports, VHMARI)", () => {
+  it("its two tick boxes open the report pages the old screen opens (VHPS01I, VHMC01I) and Return goes back", async () => {
+    open("egl:VHMARI", me("VTD"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Vehicle Management Audit Reports" }, { timeout: 5000 })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Pseudo Trains" }));
+    await waitFor(() => expect(front()).toHaveTextContent("egl:VHPS01I"));
+    appRef.back();
+    await userEvent.click(await screen.findByRole("button", { name: "Make Train / Clear Train" }));
+    await waitFor(() => expect(front()).toHaveTextContent("egl:VHMC01I"));
+    appRef.back();
+    await userEvent.click(await screen.findByRole("button", { name: "Return" }));
+    await waitFor(() => expect(front()).toHaveTextContent("home"));
+  }, 20000);
+});
+
+describe("Trouble Desk menu: Reports when the middleware's screen engine lists VHMARI as a live screen (P19, the real app)", () => {
+  it("its tick boxes still open the report pages: a screen whose buttons only open other screens is not run on the engine (no 'not connected' error)", async () => {
+    const mw = open("egl:VHMARI", { ...me("VTD"), "GET /api/v1/ui/screens": () => ({ body: ["VHMARI", "VHPS01I", "VHMC01I"] }) });
+    void mw;
+    expect(await screen.findByRole("heading", { level: 1, name: "Vehicle Management Audit Reports" }, { timeout: 5000 })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Pseudo Trains" }));
+    await waitFor(() => expect(front()).toHaveTextContent("egl:VHPS01I"));
+    expect(screen.queryByText(/not connected to the MARIS system/)).toBeNull();
+  }, 20000);
+});
+
+describe("the menus' Reports entry (P19, the real click)", () => {
+  it("opens the EGL page VHMARI, which carries the wiring to VHPS01I / VHMC01I, not the wiring-less captured 'audit' page whose clicks went to the backend (501 / 400)", async () => {
+    const menus = (await import("./menus.json")).default as { sections: { list?: { label: string; key?: string }[]; sections?: unknown[] }[] };
+    const text = JSON.stringify(menus);
+    expect(text).not.toContain('"key":"audit"');
+    const reports = [...text.matchAll(/\{"label":"Reports","i":\d+,"dis":false,"key":"([^"]+)"\}/g)].map(m => m[1]);
+    expect(reports.length).toBeGreaterThan(0);
+    reports.forEach(k => expect(k).toBe("egl:VHMARI"));
+  });
+});

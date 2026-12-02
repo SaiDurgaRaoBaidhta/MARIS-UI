@@ -14,6 +14,7 @@ import {
   changeIncident, createOptions, fileIncident, maintainIncident, maintainOptions, maintained, updatable,
   type CreateOptions, type Details, type Editing, type MaintainOptions, type Narrative,
 } from "./vehicleApi";
+import { menuIncidentType } from "./api";
 
 /** a drop-down's entry (1-based) for a value; 0 = none */
 const DIRECTIONS = ["A", "E", "N", "S", "W"];
@@ -34,7 +35,8 @@ export function VehicleIncidentPage({ initialType }: { initialType?: string }) {
   const app = useApp();
   const params = usePageParams<{ type: string }>();
   const q = useKeyQuery();
-  const type = (initialType || params.type || q.get("type") || q.get("typeInd") || "YRD").toUpperCase();
+  const top = app.stack[app.stack.length - 1];
+  const type = (initialType || params.type || q.get("type") || q.get("typeInd") || (top.kind === "screen" ? menuIncidentType(top.key, top.label, ["YRD", "SHP", "REV"]) : "") || "YRD").toUpperCase();
   const [opt, setOpt] = useState<CreateOptions | null>(null);
   const empty = { car: "", symptom: "", duration: "", date: "", time: "", location: "", narrative: "" };
   const [f, setF] = useState(empty);
@@ -145,13 +147,16 @@ function ChangePage({ code, maintain }: { code: "VHINC09I" | "VHINC10I"; maintai
     txtSympcd: { value: f.symptom, enabled: details }, txtLocation: { value: f.location, enabled: details }, txtSpeed: { value: f.speed, enabled: speed },
     ddlDirection: { items: DIRECTIONS, selected: [at(DIRECTIONS, f.direction)], enabled: speed },
     ddlDiscvdur: { items: durations, selected: [at(durations, f.duration)], enabled: maintain && listed },
-    // VHINC09I: the deferred priority shows; the clean update API does not take it, so it stays off there
-    ddlDefprty: { items: PRIORITIES, selected: [at(PRIORITIES, f.deferredPriority)], enabled: maintain && listed },
+    // VHINC09I: the old screen enables it when the incident is deferred (ENABLE-DEFPRIORITY; the BFF sends editing.deferredPriority). The old
+    // store (VHINC1C) did not save it on this screen either, so the choice is only shown, never sent. VHINC10I: enabled once listed.
+    ddlDefprty: { items: PRIORITIES, selected: [at(PRIORITIES, f.deferredPriority)], enabled: listed && (maintain || !!editing?.deferredPriority) },
     txtDatelast: { value: lu?.date ?? "" }, txtTimelast: { value: lu?.time ?? "" }, txtTermlast: { value: lu?.terminal ?? "" },
     txtDatemaint: { value: mu?.date ?? "" }, txtTimemaint: { value: mu?.time ?? "" }, txtTermmaint: { value: mu?.terminal ?? "" },
     mleNarrative: { value: n?.text ?? "" },
-    txtUsergrp: { value: n?.userGroup ?? "" }, txtDispdateincd: { value: n?.date ?? "" }, txtDisptimeincd: { value: n?.time ?? "" },
-    txtNarrno: { value: n ? String(n.number) : "" },
+    // before List the old entry (VHINC09IS-ENTRY / CLR-FLDS) shows narrative no 1 and the opening date / time / user group; once listed, the narrative stepped to
+    txtUsergrp: { value: listed ? n?.userGroup ?? "" : opt?.userGroup ?? "" }, txtDispdateincd: { value: listed ? n?.date ?? "" : opt?.narrativeDate ?? "" },
+    txtDisptimeincd: { value: listed ? n?.time ?? "" : opt?.narrativeTime ?? "" },
+    txtNarrno: { value: n ? String(n.number) : listed ? "" : "1" },
     pbtPrev: { enabled: index > 0 }, pbtNext: { enabled: index < narrs.length - 1 },
     pbtNarr: { enabled: listed && (maintain || !!editing?.narratives) },
     ...(maintain

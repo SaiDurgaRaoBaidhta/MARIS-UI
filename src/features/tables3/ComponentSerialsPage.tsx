@@ -47,7 +47,7 @@ export function ComponentSerialsPage() {
   };
   // opening: the stock list (VHCCS49I_INIT); back from a child window: list again (closedWidget -> VHCCS49I_LIST)
   useEffect(() => {
-    fetchOptions().then(o => { setStocks(o.stocks); if (o.warning) app.toast(o.warning, "err"); }).catch(e => app.toast(text(e), "err"));
+    fetchOptions().then(o => { setStocks(o.stocks.filter(s => ![s.stock, s.text].some(x => x.trim().toUpperCase() === "ALL"))); /* the page adds its own ALL: the backend's would show twice */ if (o.warning) app.toast(o.warning, "err"); }).catch(e => app.toast(text(e), "err"));
     if (kept.listed) void list(kept);
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -60,8 +60,8 @@ export function ComponentSerialsPage() {
     VAGen_Container_Details1: { rows: (rows ?? []).map(r => LIST_COLS.map(k => str(r[k]))), selected: [sel] },
     // Delete: VHCF49D has no clean API; it stays off
     Push_Button71: { enabled: false },
-    Push_Button41: { enabled: !!row }, Push_Button31: { enabled: !!row },
-    Push_Button51: { enabled: rows !== null }, Push_Button61: { enabled: rows !== null },
+    // only Update (and Delete) start off, until a row is picked; View Details, Serial No Hrs and Serial Geo Data stay on (View Details asks for a row; the other two open with no row as before)
+    Push_Button31: { enabled: !!row },
   }), [items, stockIdx, c, rows, sel, row]);
   const open = (key: string, label: string, params: Record<string, unknown>) => app.open({ kind: "screen", key, label, params });
   const range = { stock: str(row?.stockNo), serial: str(row?.cmpntSerialNo) };
@@ -80,7 +80,9 @@ export function ComponentSerialsPage() {
         if (w === "Push_Button31") return open("egl:VHCF50I", "Serial No Detail", { row, update: true });
         if (w === "Push_Button51") return open("egl:VHCF51I", "Serial No Hrs", range);
         if (w === "Push_Button61") return open("egl:VHCF52I", "Serial Geo Data", range);
-        if (w === "Push_Button3") return open("egl:VHCF36I", "Print", {});
+        // the old Print button was wired to VHCF36I, a screen that was never migrated (Filtered Artifacts: the connection is removed), so it opened nothing:
+        // opening an error page for it is no better, so say so and stay on the list
+        if (w === "Push_Button3") return app.toast("Print is not available: its report screen (VHCF36I) was never migrated.", "err");
         if (w === "Push_Button81") { kept.listed = false; return app.back(); }
       }} />
   );

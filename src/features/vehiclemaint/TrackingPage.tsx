@@ -45,7 +45,6 @@ export function TrackingPage() {
   const [canAssign, setCanAssign] = useState(false);
   const [battery, setBattery] = useState(false);
   const [f, setF] = useState<Form>(EMPTY);
-  const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   /** the event the form is on: the row picked, else the one the opening screen passed (editing) */
   const chosen = sel ? events[sel - 1] : linked ?? undefined;
@@ -62,7 +61,7 @@ export function TrackingPage() {
       linkedEvents({ from, car: params.carNo ?? "", incident: params.incdNo ?? "", status: params.eventStat ?? "", eventType: params.eventType ?? "",
         dateInitialized: params.dateInitialized ?? "" }).then(l => {
         setEvents(l.events);
-        setMsg(l.message);
+        if (l.message) app.toast(l.message, "info");   // the old message line, now a pop-up (nothing found / too many rows)
         if (l.form) {
           if (l.editing) setLinked({ ...EVENT0, ...l.form } as TrackingEvent);
           const e = l.form;
@@ -76,6 +75,7 @@ export function TrackingPage() {
   const searchLabels = (o?.searchEvents ?? []).map(e => e.label);
   const entryLabels = (o?.entryEvents ?? []).map(e => e.label);
   const statuses = o?.statuses ?? [], entryStatuses = o?.entryStatuses ?? [], locations = o?.locations ?? [], batteryLocs = o?.batteryLocations ?? [];
+  const carTypes = o?.carTypes ?? [], homeYards = o?.homeYards ?? [];
   const write = !!o && !o.queryOnly;
   const picked = !!chosen;
 
@@ -83,7 +83,9 @@ export function TrackingPage() {
     "Drop-down_List1": { items: searchLabels, selected: [search] },
     "Drop-down_List2": { items: statuses, selected: [at(statuses, c.status)] },
     Text6: { value: c.trackingRefNo }, Text7: { value: c.car },
-    "Drop-down_List3": { value: c.carType }, "Drop-down_List4": { value: c.homeYard },
+    // Car Type / Home Yard come from the backend's options (VHVM11I-BEGIN); until they arrive the captured entries stay
+    "Drop-down_List3": carTypes.length ? { items: carTypes, selected: [at(carTypes, c.carType)] } : { value: c.carType },
+    "Drop-down_List4": homeYards.length ? { items: homeYards, selected: [at(homeYards, c.homeYard)] } : { value: c.homeYard },
     "Drop-down_List5": { items: locations, selected: [at(locations, c.location)] },
     Text12: { value: c.dateFrom }, txtvalidtime: { value: c.dateTo },
     Radio_Button_Set1: { selected: [Number(c.sortOrder) || 1] },
@@ -92,7 +94,7 @@ export function TrackingPage() {
     ddlnewloc: { items: entryLabels, selected: [f.entry] },
     ddldd: { items: entryStatuses, selected: [at(entryStatuses, f.status)] },
     Text1: { value: f.dateInitialized }, Text2: { value: f.trackingRefNo }, Text3: { value: f.dateClosed }, Text5: { value: f.car },
-    Text8: { value: f.vehicleStatus }, Text9: { value: f.incident }, Text10: { value: f.comment }, Text13: { value: msg },
+    Text8: { value: f.vehicleStatus }, Text9: { value: f.incident }, Text10: { value: f.comment },
     // a battery event chooses its location (SHOW-LOC-DROPDOWN), any other shows it (SHOW-LOC-TEXT)
     Text11: battery ? { visible: false } : { value: f.location },
     "Drop-down_List6": battery ? { items: batteryLocs, selected: [at(batteryLocs, f.location)] } : { visible: false },
@@ -101,10 +103,10 @@ export function TrackingPage() {
     pbtUpdate: write ? { enabled: picked } : { visible: false },
     pbtDelete: write ? { enabled: !!chosen } : { visible: false },
     Push_Button3: { enabled: !!chosen && canAssign },
-  }), [searchLabels, search, statuses, c, locations, events, sel, entryLabels, f, entryStatuses, msg, battery, batteryLocs, write, picked, chosen, canAssign]);
+  }), [searchLabels, search, statuses, carTypes, homeYards, c, locations, events, sel, entryLabels, f, entryStatuses, battery, batteryLocs, write, picked, chosen, canAssign]);
 
   const run = async (step: () => Promise<void>) => { setBusy(true); try { await step(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
-  const list = (crit = c) => run(async () => { const l = await searchEvents(crit); setEvents(l.events); setMsg(l.message); setSel(0); setLinked(null); });
+  const list = (crit = c) => run(async () => { const l = await searchEvents(crit); setEvents(l.events); if (l.message) app.toast(l.message, "info"); setSel(0); setLinked(null); });
   const choose = (i: number) => run(async () => {
     const e = events[i - 1];
     setSel(e ? i : 0);
@@ -124,9 +126,9 @@ export function TrackingPage() {
   /** sends; when the backend asks a question (battery, close), asks the user and sends again with the answer; then lists again (REFRESH-LIST) */
   const ask = (send: (x: Change) => Promise<Result>) => run(async () => {
     let r = await send(change());
-    if (r.question) r = await send(change(await app.confirm(r.question)));
+    if (r.question) { if (r.message) app.toast(r.message, "ok"); r = await send(change(await app.confirm(r.question))); }   // a message that comes with the question is shown first
     if (r.message !== null) {
-      if (r.message) { setMsg(r.message); app.toast(r.message, "ok"); }
+      if (r.message) app.toast(r.message, "ok");
       const l = await searchEvents(c); setEvents(l.events); setSel(0); setLinked(null); setF({ ...EMPTY, dateInitialized: runDate, status: entryStatuses[0] ?? "" });
     }
   });
@@ -134,19 +136,19 @@ export function TrackingPage() {
     const entry = o?.entryEvents[f.entry - 1];
     const r = await addEvent({ car: f.car, status: f.status, eventType: entry?.type ?? "", eventSubType: entry?.subType ?? "", trackingRefNo: f.trackingRefNo,
       dateInitialized: f.dateInitialized, dateClosed: f.dateClosed, incident: f.incident, comment: f.comment });
-    if (r.message) { setMsg(r.message); app.toast(r.message, "ok"); }
+    if (r.message) app.toast(r.message, "ok");
     const l = await searchEvents(c); setEvents(l.events); setSel(0);
   });
   const remove = () => {
     if (!o || !chosen) return;
     void app.confirm(o.questions.remove).then(ok => { if (ok) void run(async () => {
       const r = await removeEvent(change(true));
-      if (r.message) { setMsg(r.message); app.toast(r.message, "ok"); }
+      if (r.message) app.toast(r.message, "ok");
       const l = await searchEvents(c); setEvents(l.events); setSel(0);
     }); });
   };
   const clear = () => {
-    setF({ ...EMPTY, dateInitialized: runDate, status: entryStatuses[0] ?? "" }); setSel(0); setLinked(null); setBattery(false); setCanAssign(false); setMsg("");
+    setF({ ...EMPTY, dateInitialized: runDate, status: entryStatuses[0] ?? "" }); setSel(0); setLinked(null); setBattery(false); setCanAssign(false);
     setC(v => ({ ...v, sortOrder: "1" }));
   };
   const print = () => app.open({ kind: "screen", key: "egl:VHVM12I", label: "Vehicle Event Report",
@@ -167,6 +169,8 @@ export function TrackingPage() {
         if (w === "hptdata") return void choose(i);
         if (w === "Drop-down_List1") { const e = o?.searchEvents[i - 1]; setSearch(i); setC(x => ({ ...x, eventType: e?.type ?? "", eventSubType: e?.subType ?? "" })); return; }
         if (w === "Drop-down_List2") return setC(x => ({ ...x, status: pick(statuses, i) }));
+        if (w === "Drop-down_List3" && carTypes.length) return setC(x => ({ ...x, carType: pick(carTypes, i) }));
+        if (w === "Drop-down_List4" && homeYards.length) return setC(x => ({ ...x, homeYard: pick(homeYards, i) }));
         if (w === "Drop-down_List5") return setC(x => ({ ...x, location: pick(locations, i) }));
         if (w === "Radio_Button_Set1") return setC(x => ({ ...x, sortOrder: String(i) }));
         if (w === "ddlnewloc") return setF(x => ({ ...x, entry: i }));

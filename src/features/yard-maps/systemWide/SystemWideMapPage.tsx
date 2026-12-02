@@ -10,8 +10,10 @@ import type { Drawing } from "../drawing";
 import { MapHeader } from "../MapHeader";
 import { useApp } from "@/shared/lib/app-state";
 import { printCanvas } from "@/shared/lib/print";
+import { useOwnZoomGuard } from "@/shared/lib/pinchZoom";
 import { PageHead } from "@/shared/ui/PageHead";
 import { yardCounts, type YardCount } from "./geography";
+import { useZoom2d } from "../zoom2d";
 import { SystemWideMap2D } from "./SystemWideMap2D";
 
 const SystemWideMap3D = lazy(() => import("./SystemWideMap3D"));
@@ -28,6 +30,9 @@ export function SystemWideMapPage() {
   const [is3d, setIs3d] = useState(want3d);
   const [full, setFull] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  useOwnZoomGuard();                                                  // the map zooms itself: never the browser page or another page's zoom
+  useZoom2d(body, !!yards && !is3d, full, "", ".sw2d-fit");           // 2D: wheel / pinch / Ctrl + plus-minus zoom the line map, a drag pans it
   const printBox = useRef<HTMLDivElement>(null);
   const gen = useRef(0);
 
@@ -83,7 +88,7 @@ export function SystemWideMapPage() {
           <section className={`mv${full ? " fs fs-css" : ""} h-full${is3d ? " is3d" : ""}`} aria-label={`${title} ${code}`}>
             <MapHeader drawing={drawing} shop={false} update={update} buttons={buttons} exit={exit} links={[]} onLink={() => {}}
               full={full} onFull={() => setFull(f => !f)} is3d={is3d} onMode={choose3d} can3d size="fit" onSize={() => {}} />
-            <div className="mv-body relative h-full overflow-hidden">
+            <div ref={body} className="mv-body relative h-full overflow-hidden">
               {error && <p role="alert" className="absolute left-1/2 top-6 z-10 -translate-x-1/2 rounded-lg bg-red-50 px-4 py-2 text-[13px] font-semibold text-red-800">The fleet could not be read from MARIS: {error}</p>}
               {yards && !yards.length && !error && <p role="status" className="absolute left-1/2 top-6 z-10 -translate-x-1/2 rounded-lg bg-amber-50 px-4 py-2 text-[13px] font-semibold text-amber-900">MARIS sent no cars for any yard, so no yard has a label.</p>}
               {!yards && !error && <p role="status" className="absolute left-1/2 top-1/3 -translate-x-1/2 text-[14px] font-semibold text-slate-600">Loading the map…</p>}
