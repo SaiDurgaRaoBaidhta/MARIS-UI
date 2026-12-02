@@ -84,11 +84,14 @@ function Canvas({ drawing, els, model, onCar, onTrack, onLink, selected, scale }
     document.fonts?.ready.then(() => requestAnimationFrame(() => { if (live && canvas.current) nudgeLabels(canvas.current); }));
     return () => { live = false; };
   }, [model, scale, drawing]);
-  // the viewer marks each map (shop:DY, yard:MB …) and a copy of the client's screen (map-exact, data-map = its yard)
-  const exact = !!model.spec.exact;
+  // Concord Shop: its track lines are carried on to touch the car boxes they lead to
+  useLayoutEffect(() => { const cv = canvas.current; if (cv && cv.matches('[data-map="shop:CY"]')) joinLinesToCars(cv, "#5cb8e8"); }, [model, scale, drawing]);
+  // the reference's map id (planSource does the same for 3D): its map-specific CSS is keyed on it - a copy of a client's
+  // screen (map-exact) by its yard code
+  const exact = !!model.spec.exact || /\bmap-exact\b/.test(drawing.canvasClass);
   return (
     <div className="mvwin" ref={win}>
-      <div ref={canvas} className={drawing.canvasClass + (exact ? " map-exact" : "")}
+      <div ref={canvas} className={drawing.canvasClass + (exact && !/\bmap-exact\b/.test(drawing.canvasClass) ? " map-exact" : "")}
            data-map={exact ? model.yard : (model.shop ? "shop" : "yard") + ":" + model.yard}>
         {els.map((e, i) => {
           if (e.svg) return <Svg key={i} svg={e.svg} />;

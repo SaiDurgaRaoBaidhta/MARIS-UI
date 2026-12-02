@@ -165,7 +165,7 @@ export function drawPlanSource(spec: MapSpec, model: MapModel, update = false): 
       const sz = it[5] as { w: number; h: number } | undefined;
       if (sz) Object.assign(e.style, { width: px(S(sz.w)), height: "auto", minHeight: px(S(sz.h)), padding: "8px 12px" });
       if (sz && exact) ([["width", px(S(sz.w))], ["min-height", px(S(sz.h))], ["border-radius", "2px"]] as [string, string][]).forEach(([k, v]) => e.style.setProperty(k, v, "important"));   // the boxed legend, as the original screen shows it
-      e.innerHTML = (code === "DP" && !exact) || code === "PB"
+      e.innerHTML = byCondition
         ? '<div class="cc">Car Color:</div><div class="go">GO</div><div class="pm">GO &amp; High PM Hours</div><div class="us">USABLE</div><div class="ng">NOGO, TI, PM, etc.</div>'
         : '<div class="hd">Car Home Yard</div><div class="cy">Concord</div><div class="dy">Daly City</div><div class="ry">Richmond</div><div class="hy">Hayward</div>';
       put(e, n(1), n(2));
