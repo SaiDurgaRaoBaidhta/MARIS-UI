@@ -36,7 +36,7 @@ const ST: [string, number, number, number, number, "start" | "middle" | "end"][]
 
 export function SystemWideMap2D({ yards, onOpen }: { yards: YardCount[]; onOpen: (code: string) => void }) {
   return (
-    <div className="relative mx-auto h-full max-h-full w-full" style={{ aspectRatio: `${W} / ${H}`, maxWidth: `calc((100vh - 220px) * ${W / H})` }} data-testid="system-wide-2d">
+    <div className="sw2d-fit relative mx-auto h-full max-h-full w-full" style={{ aspectRatio: `${W} / ${H}`, maxWidth: `calc((100vh - 220px) * ${W / H})` }} data-testid="system-wide-2d">
       <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full" role="img" aria-label="BART system wide line map">
         {PATHS.map(([c, d, w], i) => <path key={i} d={d} fill="none" stroke={c} strokeWidth={w ?? 24} strokeLinecap="round" strokeLinejoin="round" />)}
         {ST.map(([n, x, y, lx, ly, a]) => (

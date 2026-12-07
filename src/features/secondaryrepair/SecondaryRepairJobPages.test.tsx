@@ -10,6 +10,20 @@ const LISTS = { workTypes: [{ code: "REPAIR", description: "" }], repairAreas: [
 const JOB = { job: "B00042", status: "OPN", car: "1101", dept: "", equipmentType: "", equipmentId: "", equipmentLocation: "", incident: "", printControlNo: "", sentFrom: "HY",
   nextDoc: 2, repairArea: "R1", subJobs: [{ doc: 1, repairArea: "R1", comment: "FIRST" }] };
 
+describe("job split (VHSR08I) Batch Qty default", () => {
+  it("opens with Batch Qty 0 (VHSR08IS-INIT), becomes 1 when a job loads, and Clear from the menu goes back to 0", async () => {
+    fakeMiddleware({ ...csrf,
+      "GET /api/v1/secondary-repair/job-split/options": () => ({ body: LISTS }),
+      "GET /api/v1/secondary-repair/job-split/B00042": () => ({ body: JOB }) });
+    renderScreen("VHSR08I"); await onScreen("VHSR08I");
+    expect(field("txtBatchQty")).toHaveValue("0");
+    await userEvent.type(field("txtJobNo"), "b00042"); await userEvent.tab();
+    await waitFor(() => expect(field("txtBatchQty")).toHaveValue("1"));
+    await userEvent.click(button("Clear"));
+    expect(field("txtBatchQty")).toHaveValue("0");
+  });
+});
+
 describe("in the door (old VHSR01I) -> job split (VHSR08I) -> comments (VHSR02I)", () => {
   it("creates a job, opens Job Split for it, creates a sub job, and opens a sub job's comments", async () => {
     const mw = fakeMiddleware({ ...csrf,
@@ -98,7 +112,7 @@ describe("repair detail (old VHSR09I) -> labor detail (VHSR03I)", () => {
     await userEvent.click(button("List"));
     await waitFor(() => expect(mw.calls("/api/v1/secondary-repair/repair-detail")).toHaveLength(1));
     await userEvent.type(field("txtStockNo1"), "444");
-    await userEvent.type(field("txtQty"), "1");
+    expect(field("txtQty")).toHaveValue("1");
     await userEvent.click(button("Add Repair"));
     await waitFor(() => expect(rowsOf("DETAILS")[0]?.[0]).toBe("444"));
     expect(mw.calls("/api/v1/secondary-repair/repair-detail").find(c => c.method === "POST")?.body).toMatchObject({ jobNo: "A1", doc: 1, noRepair: false,
@@ -119,6 +133,44 @@ describe("repair detail (old VHSR09I) -> labor detail (VHSR03I)", () => {
     await userEvent.click(button("Return"));
     await onScreen("VHSR09I");
     await userEvent.click(button("Return"));
+  });
+
+  it("repair detail opens with Doc No and every Qty at 1 and Add Repair, No Repair, Labor Detail and Kit off; List turns them on; Clear restores", async () => {
+    const mw = fakeMiddleware({ ...csrf,
+      "GET /api/v1/secondary-repair/repair-detail": () => ({ body: { job: "A1", doc: 1, status: "REP", repairs: [] } }),
+      "POST /api/v1/secondary-repair/repair-detail": () => ({ body: { message: "Repair Details added.", detail: { job: "A1", doc: 1, status: "REP", repairs: [] } } }) });
+    renderScreen("VHSR09I"); await onScreen("VHSR09I");
+    const off = (c: string) => expect(button(c)).toHaveAttribute("aria-disabled", "true");
+    expect(field("txtDocNo")).toHaveValue("1");
+    for (const q of ["txtQty", "txtQty1", "txtQty2", "txtQty3", "txtQty4", "txtQty5"]) expect(field(q)).toHaveValue("1");
+    off("Add Repair"); off("No Repair"); off("Labor Detail");
+    expect(button("Clear")).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.type(field("txtStockNo1"), "444");               // typing in a row does not turn Add Repair on
+    off("Add Repair");
+    await userEvent.type(field("txtJobNo"), "a1");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(button("Add Repair")).not.toHaveAttribute("aria-disabled", "true"));
+    expect(button("No Repair")).not.toHaveAttribute("aria-disabled", "true");
+    expect(button("Labor Detail")).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.clear(field("txtQty")); await userEvent.type(field("txtQty"), "0");
+    await userEvent.click(button("Add Repair"));                      // Quantity must be > 0 stops it before the server
+    expect(await screen.findByText("Line: 1 - Quantity must be > 0.")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/secondary-repair/repair-detail").filter(c => c.method === "POST")).toHaveLength(0);
+    await userEvent.clear(field("txtQty")); await userEvent.tab();     // emptied Qty goes back to 1
+    expect(field("txtQty")).toHaveValue("1");
+    await userEvent.click(button("Clear"));
+    expect(field("txtDocNo")).toHaveValue("1"); expect(field("txtJobNo")).toHaveValue(""); expect(field("txtStockNo1")).toHaveValue("");
+    expect(field("txtQty3")).toHaveValue("1");
+    off("Add Repair"); off("No Repair"); off("Labor Detail");
+  });
+
+  it("repair detail shows the server's message when the sub job does not exist and keeps the buttons off", async () => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/secondary-repair/repair-detail": () => ({ status: 404, body: { detail: "Sub Job does not exist." } }) });
+    renderScreen("VHSR09I"); await onScreen("VHSR09I");
+    await userEvent.type(field("txtJobNo"), "zz");
+    await userEvent.click(button("List"));
+    expect(await screen.findByText("Sub Job does not exist.")).toBeInTheDocument();
+    expect(button("Add Repair")).toHaveAttribute("aria-disabled", "true");
   });
 
   it("labor keeps Comments off until a sub job is listed and shows the old note", async () => {

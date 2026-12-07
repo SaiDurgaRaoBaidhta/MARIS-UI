@@ -128,9 +128,12 @@ export function ScreenRenderer(p: RendererProps) {
       case "select":
         if (lw && p.onSelect && lw.items) {   // the list's items come from the engine / the page (else the captured ones)
           const sel = (lw.selected || [])[0] || 0;
+          // nothing chosen yet: the captured first entry stands in the closed box. When the page's own list holds that same entry (ALL, or a yard code),
+          // the stand-in would read as a second copy of it, and as chosen: it is left blank, as the old screens' empty first row is
+          const ph = String((n.o || [])[0]?.[1] || ""), listed = ph.trim() !== "" && lw.items.some(t => t.trim().toUpperCase() === ph.trim().toUpperCase());
           return <select key={path} name={String(a["data-w"] || "")} data-w={a["data-w"] as string | undefined} className={cls || undefined} style={style} disabled={lw.enabled === false}
             value={String(sel)} aria-label={String(a["data-w"] || "list")} onChange={e => p.onSelect!(String(a["data-w"]), Number(e.target.value))}>
-            {sel === 0 && <option value="0">{(n.o || [])[0]?.[1] || ""}</option>}
+            {sel === 0 && <option value="0">{listed ? "" : ph}</option>}
             {(lw.items || []).map((t, i) => <option key={i} value={i + 1}>{t}</option>)}
           </select>;
         }

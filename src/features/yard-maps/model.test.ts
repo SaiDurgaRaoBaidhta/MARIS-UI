@@ -46,9 +46,8 @@ describe("car placement on the drawn yard / shop maps", () => {
         // screen VHYT81I does (VHYT81IS-LOAD: TM4 -> the W-S row, TM5 -> W-1, TM6 -> W-4, TM7 -> W-2)
         // (TM6 positions 14 and 15 share one box on VHYT81I: the first is shown, the second listed)
         const tm = y === "MB" ? fleet.filter(t => /^TM[4-7]$/.test(t.id)).flatMap(t => t.cars.filter((c, i) => c && !(t.id === "TM6" && i === 14))).map(c => digits(c!.car)) : [];
-      
         // the same cars as the old viewer
-        const old = new Set(((viewer as Record<string, string[]>)[y] ?? []).filter(c => all.has(c)));
+        const old = new Set([...((viewer as Record<string, string[]>)[y] ?? []), ...tm].filter(c => all.has(c)));
         // beyond the old viewer, as the MARIS screen (VHYT90I) draws it: Richmond ST-14 has 17 boxes (ST14TXT16 / ST14TXT17)
         if (y === "RY") fleet.filter(t => t.id === "ST-14").forEach(t => t.cars.slice(15, 17).forEach(c => { if (c) old.add(digits(c.car)); }));
         expect([...visible].filter(c => !old.has(c)), `${y}: shown now, not in the old viewer`).toEqual([]);

@@ -4,6 +4,7 @@
  * public/data/frames.json, and this frame takes it over, scaled to the page width the user has now. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { alignCards, fillsCard, spread, unspread, webHeight, webWidth } from "./spread";
+import { visiblePart } from "./tableFit";
 import type { ScreenDef } from "./types";
 
 export type FrameInfo = { key: string; zoom: number; win: string; cv: string; cls: string; deskW: number; winW: number };
@@ -44,7 +45,10 @@ function cardFit(win: HTMLElement, cv: HTMLElement) {
     const q = e.getBoundingClientRect(); if (q.width < 2 || q.height < 2) return;
     if (!/INPUT|SELECT|TEXTAREA|BUTTON/.test(e.tagName) && !e.classList.contains("btn") && ![...e.childNodes].some(x => x.nodeType === 3 && x.textContent?.trim())) return;
     const cs = getComputedStyle(e); if ((cs.visibility === "hidden" && !cs.getPropertyValue("--live-hidden")) || cs.display === "none") return;   // a widget the page hides still counts
-    l = Math.min(l, q.left); r = Math.max(r, q.right);
+    // a table scrolls inside its own box: its cells beyond the box are not on the page (they would make the page scroll instead of the table)
+    const v = e.tagName === "TD" || e.tagName === "TH" ? visiblePart(q, e.closest(".k-tbl")?.getBoundingClientRect()) : q;
+    if (v.right - v.left < 1) return;
+    l = Math.min(l, v.left); r = Math.max(r, v.right);
   });
   if (!(r > l)) return;
   const dkE = document.getElementById("desk") || document.body, dk = dkE.getBoundingClientRect(), pad = parseFloat(getComputedStyle(dkE).paddingLeft) || 24;
@@ -77,11 +81,15 @@ export function ScreenFrame({ def, userZoom = 1, children, overlay, live }: { de
         const h = webHeight(baseH, z, window.innerHeight - Math.max(0, top) - 14 - foot, chrome);
         if (h !== capH) { setCapH(h); return; }
       }
+      // zoomed in, a window wider than the page starts at the page's left edge and the page scrolls sideways (the reference's r22-z / r22-zoomed):
+      // centred, half the overflow went off the left edge where nothing can scroll to it and the right edge was hidden
+      const desk = document.getElementById("desk"), wide = !spreads && !!desk && win.getBoundingClientRect().width > desk.clientWidth - 48 + 1;
+      win.parentElement?.classList.toggle("r22-z", wide); desk?.classList.toggle("r22-zoomed", wide);
       if (spreads) {
         // the reference's zoom (WM.scale): as big as 115%, smaller only when the window would not fit the page's height or width
         const fr = win.parentElement?.getBoundingClientRect(), foot = (document.querySelector(".mm-foot") as HTMLElement | null)?.offsetHeight || 0;
         const availH = window.innerHeight - Math.max(0, fr?.top ?? 0) - 14 - foot, zH = availH / (win.offsetHeight || 1);
-        const zW = Math.min(1.15, (window.innerWidth - 16) / (baseW + 2));
+        const dkW = document.getElementById("desk")?.clientWidth, zW = Math.min(1.15, (dkW ? dkW - 48 : window.innerWidth - 16) / (baseW + 2));   // the page's own room (desk less its 24px sides), as the reference's avail / W
         const zFit = zH < .92 && zH >= .74 ? zH : Math.max(.92, Math.min(1.15, zH)), z = Math.round(Math.max(.3, Math.min(zW, zFit)) * 1000) / 1000;
         if (z !== fitZ) { setFitZ(z); return; }
         spread(win, cv, baseW); if (alignCards(cv)) return;
@@ -93,7 +101,7 @@ export function ScreenFrame({ def, userZoom = 1, children, overlay, live }: { de
     let t = 0; const later = () => { clearTimeout(t); t = window.setTimeout(lay, 80); };
     const mo = new MutationObserver(later); mo.observe(cv, { childList: true, subtree: true, characterData: true });
     window.addEventListener("resize", later);
-    return () => { mo.disconnect(); clearTimeout(t); window.removeEventListener("resize", later); };
+    return () => { mo.disconnect(); clearTimeout(t); window.removeEventListener("resize", later); document.getElementById("desk")?.classList.remove("r22-zoomed"); };
   });
   if (info === undefined) return null;
   const cls = (info?.cls || def.cls || "win").replace(/\b(inactive|minimized|maximized)\b/g, "").replace(/\s+/g, " ").trim();

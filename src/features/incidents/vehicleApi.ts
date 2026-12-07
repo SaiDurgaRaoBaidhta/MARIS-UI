@@ -17,7 +17,11 @@ export interface Details {
   lastUpdate: Update; maintenanceUpdate: Update; carsInConsist: string; narratives: Narrative[];
 }
 export interface Editing { details: boolean; speedAndDirection: boolean; deferredPriority: boolean; narratives: boolean }
-export interface MaintainOptions { statuses: { code: string; description: string }[]; durations: string[]; revenueDate: string }
+export interface MaintainOptions {
+  statuses: { code: string; description: string }[]; durations: string[]; revenueDate: string
+  /** the narrative's date / time / user group the old VHINC10IS-ENTRY shows before List (the BFF does not send them yet) */
+  narrativeDate?: string; narrativeTime?: string; userGroup?: string
+}
 
 export const createOptions = (type: string) => get<CreateOptions>(`/incidents/vehicle-incident/options?${new URLSearchParams({ type })}`);
 export const fileIncident = (r: CreateRequest) => post<{ incident: string; message: string; warnings: string[] }>("/incidents/vehicle-incident", r);

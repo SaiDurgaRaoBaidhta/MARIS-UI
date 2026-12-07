@@ -7,6 +7,7 @@ import { fetchConditions, fetchFleet, fetchLabels } from "@/features/yard-tracki
 import { KNOWN } from "@/features/screens/registry";
 import { useApp } from "@/shared/lib/app-state";
 import { printCanvas } from "@/shared/lib/print";
+import { useOwnZoomGuard } from "@/shared/lib/pinchZoom";
 import { PageHead } from "@/shared/ui/PageHead";
 import { MapButtons, useMapActions, type MapMode } from "./actions";
 import { mapScreen } from "./actions/screens";
@@ -108,6 +109,7 @@ export function YardMapPage({ map, navWidth }: { map: MapTarget; navWidth: numbe
   }, [data, room, size]);
   // 2D: wheel / pinch zooms the map toward the pointer and a drag pans it (the old viewer's zoom2d); a new fit, size or map starts over
   useZoom2d(body, !!data && !is3d && size === "fit", full, `${data?.drawing.code}|${scale}`);
+  useOwnZoomGuard();   // the browser page / another page's zoom never answers here (also in 3D and the 100 % size)
 
   // Esc leaves full screen, F toggles it, V toggles 3D / 2D (the old viewer's keys)
   useEffect(() => {

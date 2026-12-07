@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPinchStepper, PINCH_IDLE_MS, PINCH_STEP, stepZoom, usePinchZoom, ZOOM_MAX, ZOOM_MIN } from "./pinchZoom";
+import { createPinchStepper, PINCH_IDLE_MS, PINCH_STEP, stepZoom, useOwnZoomGuard, usePinchZoom, ZOOM_MAX, ZOOM_MIN } from "./pinchZoom";
 
 describe("stepZoom (what the − and + buttons do)", () => {
   it("moves a whole 10 %: 100 -> 110 -> 120, 100 -> 90", () => {
@@ -94,10 +94,28 @@ describe("usePinchZoom", () => {
     expect(fireEvent.wheel(screen.getByTestId("area"), { deltaY: -100 })).toBe(true);
     expect(zoom()).toBe(1);
   });
-  it("a map keeps its own pinch zoom: the page zoom is left alone there", () => {
+  it("a map keeps its own pinch zoom: the page zoom is left alone there and the browser's page zoom is cancelled", () => {
     render(<Page />);
-    expect(fireEvent.wheel(screen.getByTestId("map"), { ctrlKey: true, deltaY: -100 })).toBe(true);
+    expect(fireEvent.wheel(screen.getByTestId("map"), { ctrlKey: true, deltaY: -100 })).toBe(false);   // cancelled: the browser page does not zoom
+    expect(fireEvent.wheel(screen.getByTestId("map"), { metaKey: true, deltaY: -100 })).toBe(false);
     expect(zoom()).toBe(1);
+  });
+  it("a plain wheel over a map is not cancelled", () => {
+    render(<Page />);
+    expect(fireEvent.wheel(screen.getByTestId("map"), { deltaY: -100 })).toBe(true);
+  });
+  it("Ctrl + plus / minus / 0 with the focus on the map: page zoom unchanged, browser zoom cancelled; other keys untouched", () => {
+    render(<Page />);
+    const m = screen.getByTestId("map"); m.tabIndex = 0; m.focus();
+    for (const key of ["+", "=", "-", "0"]) expect(fireEvent.keyDown(m, { key, ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(m, { key: "a", ctrlKey: true })).toBe(true);
+    expect(zoom()).toBe(1);
+  });
+  it("Safari's pinch over a map is cancelled and leaves the page zoom alone", () => {
+    render(<Page />);
+    const e = new Event("gesturechange", { cancelable: true, bubbles: true }) as Event & { scale: number }; e.scale = 1.5;
+    act(() => { screen.getByTestId("map").dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true); expect(zoom()).toBe(1);
   });
   it("Ctrl + plus and minus step the zoom, Ctrl + 0 puts it back to 100 %", () => {
     render(<Page />);
@@ -162,5 +180,59 @@ describe("two zoom controls mounted at once, and mounting again", () => {
     rerender(<Page key="x" start={1} />);                              // the page remounted at 100 %
     fireEvent.keyDown(window, { key: "+", ctrlKey: true });
     expect(zoom()).toBe(1.1);
+  });
+});
+
+describe("useOwnZoomGuard (a map page that has no zoom control of its own)", () => {
+  function MapPage({ guard = true }: { guard?: boolean }) {
+    useOwnZoomGuard(guard);
+    return <div className="mvx-view"><i data-testid="map" /><b data-testid="3d" className="x3d" /></div>;
+  }
+  function Both({ map = true }: { map?: boolean }) {      // a page with a zoom control, then a map page opened on top of it
+    const [z, setZ] = useState(1);
+    usePinchZoom(z, setZ);
+    return <div><output data-testid="z">{z}</output><div data-testid="area" />{map && <MapPage />}</div>;
+  }
+  it("cancels a pinch / Ctrl or Cmd + wheel over the 2D and the 3D map, and leaves a plain wheel alone", () => {
+    render(<MapPage />);
+    for (const id of ["map", "3d"]) {
+      expect(fireEvent.wheel(screen.getByTestId(id), { ctrlKey: true, deltaY: -50 })).toBe(false);
+      expect(fireEvent.wheel(screen.getByTestId(id), { metaKey: true, deltaY: 50 })).toBe(false);
+      expect(fireEvent.wheel(screen.getByTestId(id), { deltaY: 50 })).toBe(true);
+    }
+  });
+  it("does not cancel the wheel outside the map, nor stop it: the map's own handler still hears it", () => {
+    render(<MapPage />);
+    const seen = vi.fn(); screen.getByTestId("map").addEventListener("wheel", seen);
+    fireEvent.wheel(screen.getByTestId("map"), { ctrlKey: true, deltaY: -50 });
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(fireEvent.wheel(document.body, { ctrlKey: true, deltaY: -50 })).toBe(true);
+  });
+  it("cancels Ctrl/Cmd + plus, minus, 0 when the focus is on the map or nowhere, not when it is in a text box", () => {
+    render(<><MapPage /><input data-testid="in" /></>);
+    for (const key of ["+", "-", "0"]) expect(fireEvent.keyDown(window, { key, ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(window, { key: "=", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(window, { key: "+", ctrlKey: true, altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(window, { key: "+" })).toBe(true);
+    screen.getByTestId("in").focus();
+    expect(fireEvent.keyDown(screen.getByTestId("in"), { key: "+", ctrlKey: true })).toBe(true);
+  });
+  it("cancels Safari's pinch over the map, not elsewhere", () => {
+    render(<MapPage />);
+    const g = (el: Element) => { const e = new Event("gesturechange", { cancelable: true, bubbles: true }); act(() => { el.dispatchEvent(e); }); return e.defaultPrevented; };
+    expect(g(screen.getByTestId("map"))).toBe(true);
+    expect(g(document.body)).toBe(false);
+  });
+  it("the map page in front takes the keys: a zoom control under it does not step, and steps again when the map page is gone", () => {
+    const { rerender } = render(<Both map={false} />);
+    rerender(<Both />);
+    fireEvent.keyDown(window, { key: "+", ctrlKey: true });
+    fireEvent.wheel(screen.getByTestId("map"), { ctrlKey: true, deltaY: -100 });
+    expect(zoom()).toBe(1);
+    rerender(<Both map={false} />);
+    fireEvent.keyDown(window, { key: "+", ctrlKey: true });
+    expect(zoom()).toBe(1.1);
+    fireEvent.wheel(screen.getByTestId("area"), { ctrlKey: true, deltaY: -40 });
+    expect(zoom()).toBe(1.2);
   });
 });

@@ -28,8 +28,9 @@ const front = () => screen.getByLabelText("front");
 const me = (role: string) => ({ "GET /api/v1/auth/me": () => ({ body: { user: "U", role, name: "U", roles: [role] } }) });
 const card = async (yard: string) => (await screen.findByRole("heading", { level: 3, name: yard }, { timeout: 5000 })).closest("section") as HTMLElement;
 const open = (start: string, routes: Parameters<typeof fakeMiddleware>[0] = {}) => {
-  fakeMiddleware({ "GET /api/v1/auth/csrf": () => ({ status: 204 }), ...routes });
+  const mw = fakeMiddleware({ "GET /api/v1/auth/csrf": () => ({ status: 204 }), ...routes });
   render(<AppProvider><Shell start={start} /></AppProvider>);
+  return mw;
 };
 beforeAll(() => { vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); });
 
@@ -155,5 +156,42 @@ describe("a screen key with no layout", () => {
   it("says so instead of staying blank", async () => {
     open("egl:VHNOSUCHI");
     expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent(/not in the source/);
+  });
+});
+
+describe("Trouble Desk menu: Reports (Vehicle Management Audit Reports, VHMARI)", () => {
+  it("its two tick boxes open the report pages the old screen opens (VHPS01I, VHMC01I) and Return goes back", async () => {
+    open("egl:VHMARI", me("VTD"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Vehicle Management Audit Reports" }, { timeout: 5000 })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Pseudo Trains" }));
+    await waitFor(() => expect(front()).toHaveTextContent("egl:VHPS01I"));
+    appRef.back();
+    await userEvent.click(await screen.findByRole("button", { name: "Make Train / Clear Train" }));
+    await waitFor(() => expect(front()).toHaveTextContent("egl:VHMC01I"));
+    appRef.back();
+    await userEvent.click(await screen.findByRole("button", { name: "Return" }));
+    await waitFor(() => expect(front()).toHaveTextContent("home"));
+  }, 20000);
+});
+
+describe("Trouble Desk menu: Reports never uses the old screen engine (P19, the real app)", () => {
+  it("its tick boxes open the report pages with no /api/v1/ui call and no 'not connected' error", async () => {
+    const mw = open("egl:VHMARI", me("VTD"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Vehicle Management Audit Reports" }, { timeout: 5000 })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Pseudo Trains" }));
+    await waitFor(() => expect(front()).toHaveTextContent("egl:VHPS01I"));
+    expect(screen.queryByText(/not connected to the MARIS system/)).toBeNull();
+    expect(mw.sent.filter(s => s.path.startsWith("/api/v1/ui"))).toHaveLength(0);
+  }, 20000);
+});
+
+describe("the menus' Reports entry (P19, the real click)", () => {
+  it("opens the EGL page VHMARI, which carries the wiring to VHPS01I / VHMC01I, not the wiring-less captured 'audit' page whose clicks went to the backend (501 / 400)", async () => {
+    const menus = (await import("./menus.json")).default as { sections: { list?: { label: string; key?: string }[]; sections?: unknown[] }[] };
+    const text = JSON.stringify(menus);
+    expect(text).not.toContain('"key":"audit"');
+    const reports = [...text.matchAll(/\{"label":"Reports","i":\d+,"dis":false,"key":"([^"]+)"\}/g)].map(m => m[1]);
+    expect(reports.length).toBeGreaterThan(0);
+    reports.forEach(k => expect(k).toBe("egl:VHMARI"));
   });
 });

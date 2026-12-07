@@ -35,6 +35,7 @@ export function createPinchStepper() {
 /** the zoom controls on screen, the one mounted last (the page in front) is the only one that answers, so two never step at once */
 const active: symbol[] = [];
 
+const ZOOM_KEYS = /^[-+=_0]$/;
 const onMap = (t: EventTarget | null) => t instanceof Element && !!t.closest(OWN_ZOOM);
 
 /** while `enabled` (the page shows a zoom control): a pinch or Ctrl/Cmd + wheel, Ctrl/Cmd + plus / minus, and Safari's pinch
@@ -50,22 +51,24 @@ export function usePinchZoom(value: number, set: (zoom: number) => void, enabled
     const step = (dir: 1 | -1) => { const z = stepZoom(now.current, dir); if (z !== now.current) { now.current = z; out.current(z); } };
     const stepper = createPinchStepper();
     const onWheel = (e: WheelEvent) => {
-      if (!mine() || !(e.ctrlKey || e.metaKey) || onMap(e.target)) return;      // a plain wheel scrolls; a map zooms itself
+      if (!mine() || !(e.ctrlKey || e.metaKey)) return;                         // a plain wheel scrolls
+      if (onMap(e.target)) { e.preventDefault(); return; }                      // a map zooms itself; the browser page must not
       e.preventDefault(); e.stopPropagation();
       let n = stepper(e.deltaY, e.deltaMode, performance.now());
       while (n > 0) { step(1); n--; } while (n < 0) { step(-1); n++; }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (!mine() || !(e.ctrlKey || e.metaKey) || e.altKey || onMap(document.activeElement)) return;
+      if (!mine() || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (onMap(document.activeElement)) { if (ZOOM_KEYS.test(e.key)) e.preventDefault(); return; }   // the map zooms itself; the browser page must not
       if (e.key === "+" || e.key === "=") { e.preventDefault(); e.stopPropagation(); step(1); }
       else if (e.key === "-" || e.key === "_") { e.preventDefault(); e.stopPropagation(); step(-1); }
       else if (e.key === "0") { e.preventDefault(); e.stopPropagation(); now.current = 1; out.current(1); }
     };
     // Safari's pinch arrives as gesture events (scale 1 = no change): one step per 10 % of change
     let g0 = 1;
-    const gStart = (e: Event) => { if (!mine() || onMap(e.target)) return; e.preventDefault(); g0 = 1; };
+    const gStart = (e: Event) => { if (!mine()) return; e.preventDefault(); if (!onMap(e.target)) g0 = 1; };
     const gChange = (e: Event) => {
-      if (!mine() || onMap(e.target)) return; e.preventDefault();
+      if (!mine()) return; e.preventDefault(); if (onMap(e.target)) return;
       const scale = (e as Event & { scale: number }).scale;
       while (scale / g0 > 1.1) { g0 *= 1.1; step(1); }
       while (scale / g0 < 1 / 1.1) { g0 /= 1.1; step(-1); }
@@ -80,6 +83,35 @@ export function usePinchZoom(value: number, set: (zoom: number) => void, enabled
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("gesturestart", gStart);
       window.removeEventListener("gesturechange", gChange);
+    };
+  }, [enabled]);
+}
+
+/** A page that is a map (its own zoom: the 2D plan zooms itself, the 3D view too): the browser's page zoom must never answer there,
+ *  and no other page's zoom control may step meanwhile. A pinch / Ctrl + wheel over the map, Safari's pinch, and Ctrl/Cmd + plus,
+ *  minus, 0 are cancelled (not stopped: the map's own handlers still hear them); the page zoom does not change. */
+export function useOwnZoomGuard(enabled = true) {
+  useEffect(() => {
+    if (!enabled) return;
+    const me = Symbol("ownZoomGuard"); active.push(me);
+    const mine = () => active[active.length - 1] === me;
+    const nobody = () => !document.activeElement || document.activeElement === document.body;   // no focus: the map page in front takes the keys
+    const onWheel = (e: WheelEvent) => { if (mine() && (e.ctrlKey || e.metaKey) && onMap(e.target)) e.preventDefault(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (!mine() || !(e.ctrlKey || e.metaKey) || e.altKey || !ZOOM_KEYS.test(e.key)) return;
+      if (onMap(document.activeElement) || onMap(e.target) || nobody()) e.preventDefault();
+    };
+    const onGesture = (e: Event) => { if (mine() && onMap(e.target)) e.preventDefault(); };
+    window.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("gesturestart", onGesture, { passive: false });
+    window.addEventListener("gesturechange", onGesture, { passive: false });
+    return () => {
+      active.splice(active.indexOf(me), 1);
+      window.removeEventListener("wheel", onWheel, true);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("gesturestart", onGesture);
+      window.removeEventListener("gesturechange", onGesture);
     };
   }, [enabled]);
 }

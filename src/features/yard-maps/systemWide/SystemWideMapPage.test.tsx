@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "@/app/router";
@@ -88,4 +88,56 @@ describe("the Vehicle Yard Tracking menus open the System Wide Map instead of th
     expect(document.querySelector("#wv-head .wv-code")).toHaveTextContent("VHYT99I");
   };
   it("update menu: System Wide Map (Update)", () => menuThenMap({ key: "yardmenu", label: "Shop / Yard Tracking" }, "System Wide Map", "System Wide Map (Update)"));
+});
+
+describe("zooming the System Wide Map zooms only the map, never the page or the browser", () => {
+  beforeEach(() => { try { window.localStorage.setItem("maris.mv.map3d", "2d"); } catch { /* no storage */ } });
+  afterEach(() => { try { window.localStorage.removeItem("maris.mv.map3d"); } catch { /* no storage */ } });
+  const fit = () => screen.getByTestId("system-wide-2d");
+  const scaleOf = () => Number(/scale\(([\d.]+)\)/.exec(fit().style.transform)?.[1] ?? 1);
+  const open = async () => { fakeMiddleware(routes); page(); await screen.findByTestId("system-wide-2d"); await act(async () => {}); };   // let the zoom listeners attach
+
+  it("a pinch or Ctrl / Cmd + wheel over the map zooms the map and is cancelled (so the browser page does not zoom)", async () => {
+    await open();
+    expect(fireEvent.wheel(fit(), { ctrlKey: true, deltaY: -40 })).toBe(false);
+    const a = scaleOf(); expect(a).toBeGreaterThan(1);
+    expect(fireEvent.wheel(fit(), { metaKey: true, deltaY: -40 })).toBe(false);
+    expect(scaleOf()).toBeGreaterThan(a);
+    fireEvent.wheel(fit(), { ctrlKey: true, deltaY: 400 });
+    expect(scaleOf()).toBeLessThan(a);
+  });
+  it("Ctrl / Cmd + plus, minus and 0 zoom the map and are cancelled, with the focus nowhere or on the map", async () => {
+    await open();
+    expect(fireEvent.keyDown(window, { key: "+", ctrlKey: true })).toBe(false);
+    const a = scaleOf(); expect(a).toBeGreaterThan(1);
+    expect(fireEvent.keyDown(window, { key: "-", metaKey: true })).toBe(false);
+    expect(scaleOf()).toBeLessThan(a);
+    expect(fireEvent.keyDown(window, { key: "0", ctrlKey: true })).toBe(false);
+    expect(fit().style.transform).toBe("");
+  });
+  it("Safari's pinch over the map zooms the map and is cancelled", async () => {
+    await open();
+    const g = (type: string, scale: number) => { const e = new Event(type, { cancelable: true, bubbles: true }) as Event & { scale: number }; e.scale = scale; fit().dispatchEvent(e); return e.defaultPrevented; };
+    expect(g("gesturestart", 1)).toBe(true);
+    expect(g("gesturechange", 1.5)).toBe(true);
+    expect(scaleOf()).toBeCloseTo(1.5);
+  });
+  it("Ctrl + minus in a text box is left to the browser", async () => {
+    await open();
+    const box = document.createElement("input"); document.body.appendChild(box); box.focus();
+    expect(fireEvent.keyDown(box, { key: "+", ctrlKey: true })).toBe(true);
+    expect(fit().style.transform).toBe("");
+    box.remove();
+  });
+  it("in 3D the 2D zoom is off, but the browser's page zoom is still cancelled over the map", async () => {
+    try { window.localStorage.setItem("maris.mv.map3d", "3d"); } catch { /* no storage */ }
+    fakeMiddleware(routes); page();
+    await screen.findByRole("button", { name: /Richmond Yard/ });
+    expect(screen.queryByTestId("system-wide-2d")).toBeNull();
+    expect(fireEvent.keyDown(window, { key: "+", ctrlKey: true })).toBe(false);
+  });
+  it("a plain wheel is not cancelled outside the map", async () => {
+    await open();
+    expect(fireEvent.wheel(document.body, { deltaY: 50 })).toBe(true);
+  });
 });

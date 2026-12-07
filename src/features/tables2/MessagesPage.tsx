@@ -69,7 +69,8 @@ export function MessagesPage() {
     VAGen_Container_Details1: { rows: rows.map(m => LIST_COLS.map(k => str(m[k]))), selected: [sel] },
     // Delete: MARIS's VHCCS4B has no clean API (the old screen sent no time stamp to it); it stays off
     Push_Button3: { enabled: false },
-    Push_Button1: { enabled: !!chosen }, Push_Button2: { enabled: !!chosen },
+    // only Update (and Delete) start off, until a message is picked; View Details and the rest stay on (View Details with no pick asks for one)
+    Push_Button1: { enabled: !!chosen },
   }), [c, listing, sel, yards, codes, locs, scans, procs, rows, chosen]);
 
   const field: Record<string, keyof Criteria> = { Text2: "fromDate", Text3: "fromTime", Text4: "toTime", Text6: "conNo" };
@@ -84,6 +85,7 @@ export function MessagesPage() {
         if (w === "Push_Button8") return void list();
         if (w === "Push_Button5") { setC({ ...EMPTY, fromDate: o?.fromDate ?? "", fromTime: o?.fromTime ?? "", toTime: o?.toTime ?? "" }); setListing(null); setSel(0); kept.listed = false; return; }
         if (w === "Push_Button1" && chosen) return open("egl:VHCCS05I", "Message Detail", { message: chosen, update: true });
+        if (w === "Push_Button2" && !chosen) return app.toast("PLEASE SELECT AN ROW", "err");
         if (w === "Push_Button2" && chosen) return open("egl:VHCCS05I", "Message Detail", { message: chosen, update: false });
         if (w === "Push_Button6") return open("egl:VHCCS06I", "Messages Received Cars", { win });
         if (w === "Push_Button7") return open("egl:VHCCS07I", "Msgs Rcv Errors", { win });

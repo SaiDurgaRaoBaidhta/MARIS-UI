@@ -33,3 +33,21 @@ describe("boxWidth", () => {
     expect(boxWidth({})).toBeUndefined();
   });
 });
+
+import { visiblePart } from "./tableFit";
+describe("visiblePart: what shows of a cell inside a scrolling table box", () => {
+  it("cuts a cell that runs past the box's right or left edge", () => {
+    expect(visiblePart({ left: 300, right: 2400 }, { left: 100, right: 600 })).toEqual({ left: 300, right: 600 });
+    expect(visiblePart({ left: -900, right: 200 }, { left: 100, right: 600 })).toEqual({ left: 100, right: 200 });
+  });
+  it("a cell scrolled completely out of the box has no width left (never negative)", () => {
+    const v = visiblePart({ left: 700, right: 900 }, { left: 100, right: 600 });
+    expect(v.right - v.left).toBe(0);
+    const w = visiblePart({ left: -50, right: 90 }, { left: 100, right: 600 });
+    expect(w.right - w.left).toBe(0);
+  });
+  it("a cell inside the box, or with no box, is as it was", () => {
+    expect(visiblePart({ left: 150, right: 250 }, { left: 100, right: 600 })).toEqual({ left: 150, right: 250 });
+    expect(visiblePart({ left: 150, right: 250 })).toEqual({ left: 150, right: 250 });
+  });
+});

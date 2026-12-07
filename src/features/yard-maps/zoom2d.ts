@@ -3,9 +3,9 @@
 import { useEffect, type RefObject } from "react";
 
 /** on: the 2D map is shown and may zoom (not in 3D, not in the 100 % size); full: full screen (no zoom below 100 %) */
-export function useZoom2d(body: RefObject<HTMLElement | null>, on: boolean, full: boolean, reset: unknown) {
+export function useZoom2d(body: RefObject<HTMLElement | null>, on: boolean, full: boolean, reset: unknown, fitSel = ".fit") {
   useEffect(() => {
-    const b = body.current, f = b?.querySelector<HTMLElement>(".fit");
+    const b = body.current, f = b?.querySelector<HTMLElement>(fitSel);
     if (!b || !f || !on) return;
     const Zs = { z: 1, x: 0, y: 0 };
     let still = 0;                       // while it moves the map stays one composited layer (no re-draw flash each step)
@@ -47,7 +47,9 @@ export function useZoom2d(body: RefObject<HTMLElement | null>, on: boolean, full
     const up = (e: PointerEvent) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; drag = null; b.classList.remove("z2-drag"); };
     const click = (e: MouseEvent) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } };   // a drag is not a click on a car
     const key = (e: KeyboardEvent) => {
-      if (/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName) || e.altKey) return;
+      // Ctrl/Cmd + plus / minus / 0 zoom the map (not the browser page) when the focus is on the map or nowhere
+      if (e.ctrlKey || e.metaKey) { const a = document.activeElement; if (a && a !== document.body && !b.closest(".mvx-view")?.contains(a)) return; }
       const r = b.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomAt(cx, cy, Zs.z * 1.35); }
       else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomAt(cx, cy, Zs.z / 1.35); }
@@ -57,12 +59,21 @@ export function useZoom2d(body: RefObject<HTMLElement | null>, on: boolean, full
     b.addEventListener("pointerdown", down); b.addEventListener("pointermove", move);
     b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up);
     b.addEventListener("click", click, true);
+    // Safari's pinch (gesture events, scale 1 = no change)
+    let gs = 1;
+    const gStart = (e: Event) => { e.preventDefault(); gs = (e as Event & { scale: number }).scale || 1; };
+    const gChange = (e: Event) => {
+      e.preventDefault(); const q = (e as Event & { scale: number }).scale || 1, r = b.getBoundingClientRect();
+      zoomAt(r.left + r.width / 2, r.top + r.height / 2, Zs.z * q / gs); gs = q;
+    };
+    b.addEventListener("gesturestart", gStart); b.addEventListener("gesturechange", gChange);
     addEventListener("keydown", key);
     return () => {
       b.removeEventListener("wheel", wheel); b.removeEventListener("pointerdown", down); b.removeEventListener("pointermove", move);
       b.removeEventListener("pointerup", up); b.removeEventListener("pointercancel", up); b.removeEventListener("click", click, true);
+      b.removeEventListener("gesturestart", gStart); b.removeEventListener("gesturechange", gChange);
       removeEventListener("keydown", key); clearTimeout(still);
       f.style.transform = ""; f.style.willChange = "";            // Fit, a new size, 3D or another map: back to the fitted map
     };
-  }, [body, on, full, reset]);
+  }, [body, on, full, reset, fitSel]);
 }

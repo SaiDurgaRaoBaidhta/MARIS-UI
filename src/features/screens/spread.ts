@@ -50,6 +50,31 @@ function anchorOf(e: HTMLElement, l: number, w0: number): "l" | "r" | "c" {
   return "c";
 }
 
+/** Buttons in one evenly spaced row that stands inside the cards keep their distance from the cards' left and right edges and share the
+ *  stretched card width between them, so the row runs from the same left edge to the same right edge as the cards at every width (moving
+ *  each button by its centre made the row's margins grow or shrink with the stretch and pushed the last button past the card edge). */
+function rowsOfButtons(all: HTMLElement[], sx: number) {
+  const done = new Set<HTMLElement>();
+  all.forEach(b => {
+    if (done.has(b) || !b.matches(".btn") || !orig.has(b)) return;
+    const sibs = [...(b.parentElement?.children ?? [])] as HTMLElement[], o = orig.get(b)!;
+    const row = sibs.filter(x => x.matches(".btn") && orig.has(x) && x.offsetWidth && Math.abs(orig.get(x)!.t - o.t) <= 2).sort((p, q) => orig.get(p)!.l - orig.get(q)!.l);
+    row.forEach(x => done.add(x));
+    const cards = sibs.filter(g => g.matches(".k-grp, .group, .k-tbl, .statusbar") && orig.has(g) && g.offsetWidth && orig.get(g)!.wd);
+    if (row.length < 2 || !cards.length) return;
+    const first = orig.get(row[0])!, last = orig.get(row[row.length - 1])!;
+    const cL = Math.min(...cards.map(g => orig.get(g)!.l)), cR = Math.max(...cards.map(g => orig.get(g)!.l + orig.get(g)!.wd));
+    const ml = first.l - cL, mr = cR - (last.l + last.ow);
+    const gaps = row.slice(1).map((x, i) => orig.get(x)!.l - (orig.get(row[i])!.l + orig.get(row[i])!.ow));
+    if (ml < 0 || mr < 0 || Math.max(...gaps) - Math.min(...gaps) > 2) return;     // outside the cards, or not an even row: moves as it did
+    const nL = Math.round(cL * sx), nR = Math.max(...cards.map(g => Math.round(orig.get(g)!.l * sx) + Math.round(orig.get(g)!.wd * sx)));
+    const free = (nR - mr) - (nL + ml) - row.reduce((a, x) => a + orig.get(x)!.ow, 0), gap = free / (row.length - 1);
+    if (gap < 2) return;                                                             // too narrow to keep a gap: moves as it did
+    let x = nL + ml;
+    row.forEach(r => { r.style.left = Math.round(x) + "px"; x += orig.get(r)!.ow + gap; });
+  });
+}
+
 /** stretch the drawing by sx (sideways) from the layout it had first; sx = 1 puts it back */
 export function stretch(root: HTMLElement, sx: number) {
   const all = [...root.querySelectorAll<HTMLElement>("*")];
@@ -72,6 +97,7 @@ export function stretch(root: HTMLElement, sx: number) {
     if (e.matches(TALL) && o.ht) st.height = o.height;
   });
   if (sx === 1) return;
+  rowsOfButtons(all, sx);
   // a field's caption goes with its field: beside it at the same gap, or centred above it
   all.forEach(l => {
     if (!l.matches(".k-lbl")) return;
@@ -86,7 +112,10 @@ export function stretch(root: HTMLElement, sx: number) {
 
 /** the cards' left and right edge on the screen (all the drawn content when the screen has no cards) */
 function cardsWidth(cv: HTMLElement) {
-  let r = [...cv.querySelectorAll<HTMLElement>(".k-grp, .group")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect());
+  // the cards, plus any table or button that stands outside them (VHCF16I's List button sits right of its cards): stretched to the page
+  // by the cards alone, such an item was pushed past the page's right edge and cut off
+  const cards = [...cv.querySelectorAll<HTMLElement>(".k-grp, .group")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect());
+  let r = cards.length ? [...cards, ...[...cv.querySelectorAll<HTMLElement>(".k-tbl, .tbl, .grid-frame, .btn")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect())] : [];
   if (!r.length) r = [...cv.querySelectorAll<HTMLElement>(".k-tbl, .tbl, input.k-inp, select.k-sel, textarea, .btn, .k-lbl")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect());
   return r.length ? Math.max(...r.map(q => q.right)) - Math.min(...r.map(q => q.left)) : 0;
 }

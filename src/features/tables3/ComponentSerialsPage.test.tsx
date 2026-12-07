@@ -36,6 +36,40 @@ describe("component serials (old VHCF49I, VHCF50I, VHCF51I, VHCF52I), drawn as t
     expect(button("Delete")).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("shows ALL once in the Stock Number drop-down even when the backend's own list holds an ALL entry (any letter case)", async () => {
+    base({ "GET /api/v1/tables-3/component-serials/options": () => ({ body: { stocks: [{ stock: "ALL", description: "", text: "ALL" }, ...OPTIONS.stocks, { stock: "all", description: "", text: "all" }] } }) });
+    renderScreen("VHCF49I"); await onScreen("VHCF49I");
+    await waitFor(() => expect(field<HTMLSelectElement>("Drop-down_List1").options.length).toBe(2));
+    const labels = [...field<HTMLSelectElement>("Drop-down_List1").options].map(o => o.text.trim());
+    expect(labels.filter(x => x.toUpperCase() === "ALL")).toHaveLength(1);
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "2");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(rowsOf("VAGen_Container_Details1")[0]?.[1]).toBe("SN1"));   // the chosen stock is the real one, not shifted by the dropped ALL
+  });
+
+  it("Print stays on the list with a message: its old target VHCF36I was never migrated, so no dead 'Print' page opens", async () => {
+    base();
+    renderScreen("VHCF49I"); await onScreen("VHCF49I");
+    await userEvent.click(button("Print"));
+    expect(await screen.findByText(/VHCF36I\) was never migrated/)).toBeInTheDocument();
+    expect(field<HTMLSelectElement>("Drop-down_List1")).toBeInTheDocument();      // still the list screen
+    expect(screen.queryByText(/referenced by the code but not in the source/)).toBeNull();
+  });
+
+  it("opens with only Update and Delete off; View Details, Serial No Hrs and Serial Geo Data stay on (View Details asks for a row)", async () => {
+    base();
+    renderScreen("VHCF49I"); await onScreen("VHCF49I");
+    await waitFor(() => expect(field<HTMLSelectElement>("Drop-down_List1").options.length).toBe(2));   // stocks from /options
+    for (const c of ["Update", "Delete"]) expect(button(c)).toHaveAttribute("aria-disabled", "true");
+    for (const c of ["View Details", "Serial No Hrs", "Serial Geo Data", "List", "Clear", "Return", "Print"]) expect(button(c), c).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(button("View Details"));
+    expect(await screen.findByText("PLEASE SELECT AN ROW")).toBeInTheDocument();
+    await userEvent.click(button("List"));
+    await userEvent.click(await screen.findByText("SN1"));
+    expect(button("Update")).not.toHaveAttribute("aria-disabled", "true");
+    expect(button("Delete")).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("Update opens the row's detail (VHCF50I): sends the row as listed, the edited form and the comments", async () => {
     const mw = base({ "POST /api/v1/tables-3/component-serials/form": () => ({ body: FORM }),
       "POST /api/v1/tables-3/component-serials/update": () => ({ body: { ok: true, message: "UPDATE SUCCESSFUL" } }) });

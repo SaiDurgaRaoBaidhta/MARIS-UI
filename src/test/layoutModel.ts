@@ -53,6 +53,27 @@ function anchors(list: El[]) {
   });
 }
 
+/** a button row that stands inside the cards keeps its distance from the cards' edges and shares the stretched card width (rowsOfButtons in spread.ts) */
+function rowsOfButtons(list: El[], sx: number) {
+  const done = new Set<El>();
+  list.forEach(b => {
+    if (done.has(b) || b.kind !== "btn") return;
+    const row = list.filter(x => x.kind === "btn" && x.ow && Math.abs(x.t - b.t) <= 2).sort((p, q) => p.l - q.l);
+    row.forEach(x => done.add(x));
+    const cards = list.filter(g => (g.kind === "grp" || g.kind === "tbl" || cls(g, "statusbar")) && g.ow && g.wd);
+    if (row.length < 2 || !cards.length) return;
+    const first = row[0], last = row[row.length - 1];
+    const cL = Math.min(...cards.map(g => g.l)), cR = Math.max(...cards.map(g => g.l + g.wd)), ml = first.l - cL, mr = cR - (last.l + last.ow);
+    const gaps = row.slice(1).map((x, i) => x.l - (row[i].l + row[i].ow));
+    if (ml < 0 || mr < 0 || Math.max(...gaps) - Math.min(...gaps) > 2) return;
+    const nL = Math.round(cL * sx), nR = Math.max(...cards.map(g => Math.round(g.l * sx) + Math.round(g.wd * sx)));
+    const gap = ((nR - mr) - (nL + ml) - row.reduce((a, x) => a + x.ow, 0)) / (row.length - 1);
+    if (gap < 2) return;
+    let x = nL + ml;
+    row.forEach(r => { r.nl = Math.round(x); x += r.ow + gap; });
+  });
+}
+
 /** stretch by sx: every item's new left / width in its parent's coordinates (stretch() in spread.ts) */
 function stretch(list: El[], sx: number) {
   list.forEach(e => {
@@ -65,6 +86,7 @@ function stretch(list: El[], sx: number) {
     stretch(e.kids, sx);
   });
   if (sx === 1) return;
+  rowsOfButtons(list, sx);
   // a caption goes with its field (fieldOf): beside it at the same gap, or centred above it
   list.forEach(l => {
     if (l.kind !== "lbl" || l.cls.has("k-chk")) return;
@@ -97,7 +119,7 @@ function flatten(list: El[], base: number, out: Placed[]) {
 const parseW = (s: string) => px(/(?:^|;)\s*width\s*:\s*([\d.]+)px/.exec(s)?.[1]);
 
 export function model(layout: Layout, frame: Frame, env: Env): Result {
-  const D = env.deskW, side = env.side ?? (D + 276 > 900 ? 276 : 0), inner = D + side, innerH = env.innerH ?? 800, u = env.userZoom;
+  const D = env.deskW, innerH = env.innerH ?? 800, u = env.userZoom;
   const clsAll = frame.cls || layout.cls;
   const fit = !/\b(map|maximized)\b/.test(clsAll) && !/signon/i.test("egl:" + layout.code);
   const spreads = fit && u === 1 && /\bform\b/.test(clsAll) && !/\b(menu|webwin)\b/.test(clsAll);
@@ -113,7 +135,7 @@ export function model(layout: Layout, frame: Frame, env: Env): Result {
   let z: number, sx = 1, cvW = baseW, winW = parseW(frame.win) || baseW + 2;
   if (spreads) {
     const availH = innerH - (env.top ?? 150) - 14 - (env.foot ?? 40), zH = availH / (cvH + 2);
-    const zW = Math.min(1.15, (inner - 16) / (baseW + 2));
+    const zW = Math.min(1.15, (D - 48) / (baseW + 2));
     const zFit = zH < .92 && zH >= .74 ? zH : Math.max(.92, Math.min(1.15, zH));
     z = Math.round(Math.max(.3, Math.min(zW, zFit)) * 1000) / 1000;
     const want = D - 2 * Math.max(8, PAD), w0 = cardsW(place(1), z);
@@ -128,7 +150,8 @@ export function model(layout: Layout, frame: Frame, env: Env): Result {
     }
   } else z = Math.max(.1, frame.zoom * (frame.deskW && D ? Math.min(1.3, D / frame.deskW) : 1) * u);
   const boxes = place(sx === 1 ? 1 : sx);
-  const winLeft = PAD + (D - 2 * PAD - winW * z) / 2 + shift * z;     // .frame is a flex row, justify-content: center (overflow goes both ways)
+  const wide = !spreads && winW * z > D - 2 * PAD + 1;                // wider than the page: starts at its left edge, the page scrolls (.frame.r22-z)
+  const winLeft = (wide ? PAD : PAD + (D - 2 * PAD - winW * z) / 2) + shift * z;     // .frame is a flex row, justify-content: center (overflow goes both ways)
   const cvLeft = winLeft + z;                                        // the window's 1px border
   const sc = (x: number, dx: number) => cvLeft + (x + dx) * z;
   let dx = 0, mode: Result["mode"] = "align";

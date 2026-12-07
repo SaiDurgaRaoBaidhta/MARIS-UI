@@ -82,6 +82,106 @@ describe("Vehicle incidents (old VHINC08I / VHINC09I / VHINC10I), drawn as the o
     expect(m.calls("/api/v1/incidents/vehicle-maintenance/A0012345").find(c => c.method === "POST")?.body).toMatchObject({ status: "CLSD", cumulativeHours: 12, cumulativeMinutes: 30 });
   });
 
+  const narrFields = () => [field("txtNarrno"), field("txtUsergrp"), field("txtDispdateincd"), field("txtDisptimeincd")].map(e => (e as HTMLInputElement).value);
+
+  it("VHINC09I shows narrative no 1 before List, then the narrative's no / user / date / time after List and when stepping Nxt / Prv, and blanks after Clear", async () => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/incidents/vehicle-update/A0012345": () => ({ body: { incident: DETAILS, editing: { details: true, speedAndDirection: false, deferredPriority: false, narratives: true } } }) });
+    renderScreen("VHINC09I"); await onScreen("VHINC09I");
+    expect(narrFields()).toEqual(["1", "", "", ""]);
+    await userEvent.type(field("txtIncdno"), "A0012345");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(field("txtCondashno")).toHaveValue("201-03"));
+    expect(narrFields()).toEqual(["1", "SHOPCY", "11-10-2026", "09:20:00"]);
+    await userEvent.click(button("Nxt"));
+    expect(narrFields()).toEqual(["2", "SHOPCY", "11-11-2026", "08:00:00"]);
+    await userEvent.click(button("Prv"));
+    expect(narrFields()).toEqual(["1", "SHOPCY", "11-10-2026", "09:20:00"]);
+    await userEvent.click(button("Clear"));
+    expect(narrFields()).toEqual(["1", "", "", ""]);
+  });
+
+  it("VHINC09I with no narratives on the incident shows blank narrative fields, not stale ones", async () => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/incidents/vehicle-update/A0012345": () => ({ body: { incident: { ...DETAILS, narratives: [] }, editing: { details: true, speedAndDirection: false, deferredPriority: false, narratives: true } } }) });
+    renderScreen("VHINC09I"); await onScreen("VHINC09I");
+    await userEvent.type(field("txtIncdno"), "A0012345");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(field("txtCondashno")).toHaveValue("201-03"));
+    expect(narrFields()).toEqual(["", "", "", ""]);
+  });
+
+  it("VHINC10I shows the narrative's no / user / date / time from the opening (when the BFF sends them) and from the listed incident, stepping with Nxt", async () => {
+    fakeMiddleware({ ...csrf,
+      "GET /api/v1/incidents/vehicle-maintenance/options": () => ({ body: { statuses: [{ code: "OPEN", description: "OPEN" }], durations: ["1"], revenueDate: "11-13-2026",
+        narrativeDate: "11-14-2026", narrativeTime: "10:20", userGroup: "BRIGHTCO" } }),
+      "GET /api/v1/incidents/vehicle-maintenance/A0012345": () => ({ body: DETAILS }) });
+    renderScreen("VHINC10I"); await onScreen("VHINC10I");
+    await waitFor(() => expect(narrFields()).toEqual(["1", "BRIGHTCO", "11-14-2026", "10:20"]));
+    await userEvent.type(field("txtIncdno"), "A0012345");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(field("txtCarno")).toHaveValue("1101"));
+    expect(narrFields()).toEqual(["1", "SHOPCY", "11-10-2026", "09:20:00"]);
+    await userEvent.click(button("Nxt"));
+    expect(narrFields()).toEqual(["2", "SHOPCY", "11-11-2026", "08:00:00"]);
+  });
+
+  const list09 = async (editing: object) => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/incidents/vehicle-update/A0012345": () => ({ body: { incident: { ...DETAILS, status: "DEF", deferredPriority: "Y" }, editing } }) });
+    renderScreen("VHINC09I"); await onScreen("VHINC09I");
+    await userEvent.type(field("txtIncdno"), "A0012345");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(field("txtCondashno")).toHaveValue("201-03"));
+  };
+  const ed = { details: true, speedAndDirection: false, narratives: true };
+
+  it("VHINC09I Def Prty opens (N, Y) when the incident is deferred (old ENABLE-DEFPRIORITY) and is off before List", async () => {
+    fakeMiddleware({ ...csrf });
+    const { unmount } = renderScreen("VHINC09I"); await onScreen("VHINC09I");
+    expect(field<HTMLSelectElement>("ddlDefprty")).toBeDisabled();
+    unmount();
+    await list09({ ...ed, deferredPriority: true });
+    const dd = field<HTMLSelectElement>("ddlDefprty");
+    expect(dd).toBeEnabled();
+    expect([...dd.options].map(o => o.text)).toEqual(["N", "Y"]);
+    expect(dd.value).toBe("2");                                  // Y
+    await userEvent.selectOptions(dd, "1");
+    expect(dd.value).toBe("1");
+  });
+
+  it("VHINC09I Def Prty stays off when the incident is not deferred (old DISABLE-DEFPRIORITY)", async () => {
+    await list09({ ...ed, deferredPriority: false });
+    expect(field<HTMLSelectElement>("ddlDefprty")).toBeDisabled();
+  });
+
+  it("VHINC10I Def Prty is off before List, opens after List, and is sent on Update", async () => {
+    const m = fakeMiddleware({ ...csrf,
+      "GET /api/v1/incidents/vehicle-maintenance/options": () => ({ body: { statuses: [{ code: "OPEN", description: "OPEN" }], durations: ["1"], revenueDate: "11-13-2026" } }),
+      "GET /api/v1/incidents/vehicle-maintenance/A0012345": () => ({ body: DETAILS }),
+      "POST /api/v1/incidents/vehicle-maintenance/A0012345": () => ({ body: { message: "Incident updated." } }) });
+    renderScreen("VHINC10I"); await onScreen("VHINC10I");
+    expect(field<HTMLSelectElement>("ddlDefprty")).toBeDisabled();
+    await userEvent.type(field("txtIncdno"), "A0012345");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(field("txtCarno")).toHaveValue("1101"));
+    const dd = field<HTMLSelectElement>("ddlDefprty");
+    expect(dd).toBeEnabled();
+    expect([...dd.options].map(o => o.text)).toEqual(["N", "Y"]);
+    await userEvent.selectOptions(dd, "2");
+    await userEvent.click(button("Update"));
+    await userEvent.click(await screen.findByRole("button", { name: "OK" }));
+    expect(m.calls("/api/v1/incidents/vehicle-maintenance/A0012345").find(c => c.method === "POST")?.body).toMatchObject({ deferredPriority: "Y" });
+  });
+
+  it("VHINC10I Def Prty stays usable when the options call fails (it does not depend on it)", async () => {
+    fakeMiddleware({ ...csrf,
+      "GET /api/v1/incidents/vehicle-maintenance/options": () => ({ status: 500, body: { detail: "down" } }),
+      "GET /api/v1/incidents/vehicle-maintenance/A0012345": () => ({ body: DETAILS }) });
+    renderScreen("VHINC10I"); await onScreen("VHINC10I");
+    await userEvent.type(field("txtIncdno"), "A0012345");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(field("txtCarno")).toHaveValue("1101"));
+    expect(field<HTMLSelectElement>("ddlDefprty")).toBeEnabled();
+  });
+
   it("is the page of the old screens", () => {
     for (const code of ["VHINC08I", "VHINC09I", "VHINC10I", "VHCI02I", "VHCI03I"]) expect(CLEAN_PAGES[code]).toBeDefined();
   });

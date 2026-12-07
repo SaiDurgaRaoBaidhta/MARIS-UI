@@ -62,6 +62,109 @@ describe("Update vehicle (old VHVM03I), drawn as the old screen", () => {
   });
 });
 
+describe("Update vehicle (old VHVM03I): the drop-downs before and after a car is found", () => {
+  const LISTS = ["Drop-down_List1", "Drop-down_List9", "Drop-down_List11", "Drop-down_List3", "Drop-down_List4", "Drop-down_List5", "Drop-down_List16", "Drop-down_List6",
+    "Drop-down_List12", "Drop-down_List7", "Drop-down_List8", "Drop-down_List10", "Drop-down_List13", "Drop-down_List14", "Drop-down_List15", "Drop-down_List17", "Drop-down_List18"];
+  const ALL = ["carType", "vehStat", "vehStatPrev", "homeYrd", "warInd", "atoPresentInd", "batteryReplInd", "batteryReplLoc", "lastPmLoc", "whereIsCar", "currSchdPmNo", "nextSchdPmNo",
+    "lastSchdPmNo", "currLoc", "vagenOrientation", "cameraCd", "configCmpntStat", "configCmpntType", "cumHrs"];
+  /** the entries of a drop-down that hold text */
+  const entries = (w: string) => Array.from(field<HTMLSelectElement>(w).options).map(o => o.textContent ?? "").filter(t => t !== "");
+  const car = (fields: Record<string, string | number>, editable = ALL) => ({ body: { fields: { carNo: "1101", ...fields }, editable } });
+  const routes = (c: ReturnType<typeof car>) => ({ ...base, "GET /api/v1/vehicle-maintenance/cars/1101": () => c,
+    "POST /api/v1/vehicle-maintenance/cars/1101/changes": () => ({ body: { message: "Your Car Has Been Updated" } }) });
+  const find = async () => { await userEvent.type(field("Text1"), "1101"); await userEvent.click(button("Find Car")); await waitFor(() => expect(field("Text31")).toHaveValue("120")); };
+
+  it("opens with entries only in Home Yard; every other drop-down is empty and off", async () => {
+    fakeMiddleware(routes(car({})));
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await waitFor(() => expect(entries("Drop-down_List2")).toEqual(["CY", "DY", "HY", "RY"]));
+    expect(field<HTMLSelectElement>("Drop-down_List2")).toBeEnabled();
+    expect(field<HTMLSelectElement>("Drop-down_List2").selectedOptions[0]?.textContent).toBe("");
+    for (const w of LISTS) { expect(entries(w), w).toEqual([]); expect(field<HTMLSelectElement>(w), w).toBeDisabled(); }
+  });
+
+  it("opens with the lists empty even after the options have arrived (Cur Loc, Camera, PM lists)", async () => {
+    fakeMiddleware(routes(car({})));
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await waitFor(() => expect(entries("Drop-down_List2")).toHaveLength(4));
+    await new Promise(r => setTimeout(r, 20));
+    for (const w of ["Drop-down_List13", "Drop-down_List15", "Drop-down_List7", "Drop-down_List17"]) expect(entries(w), w).toEqual([]);
+  });
+
+  it("Find Car fills the lists, shows the car's values, and the car type decides the orientations", async () => {
+    fakeMiddleware(routes(car({ carType: "B2", vehStat: "PM", homeYrd: "HY", currLoc: "HY02", vagenOrientation: "B", cameraCd: "L", currSchdPmNo: "2", configCmpntStat: "ACTIVE", cumHrs: 120 })));
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await find();
+    expect(entries("Drop-down_List13")).toEqual(["CY01", "HY02"]);
+    expect(entries("Drop-down_List15")).toEqual(["H HIGH DEF", "L LOW DEF"]);
+    expect(entries("Drop-down_List7")).toEqual(["1", "2"]);                              // the blank first entry is the empty item
+    expect(entries("Drop-down_List14")).toEqual(["A", "B"]);
+    expect(field<HTMLSelectElement>("Drop-down_List14").selectedOptions[0]?.textContent).toBe("B");
+    expect(field<HTMLSelectElement>("Drop-down_List9").selectedOptions[0]?.textContent).toBe("PM");
+    expect(field<HTMLSelectElement>("Drop-down_List15").selectedOptions[0]?.textContent).toBe("L LOW DEF");
+    expect(field<HTMLSelectElement>("Drop-down_List17").selectedOptions[0]?.textContent).toBe("ACTIVE");
+    for (const w of LISTS) expect(field<HTMLSelectElement>(w), w).toBeEnabled();
+    // a new car type: its orientations, the first one chosen
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "C2");
+    await waitFor(() => expect(entries("Drop-down_List14")).toEqual(["<", ">"]));
+    expect(field<HTMLSelectElement>("Drop-down_List14").selectedOptions[0]?.textContent).toBe("<");
+  });
+
+  it("Update sends the selected values", async () => {
+    const mw = fakeMiddleware(routes(car({ carType: "B2", vehStat: "PM", homeYrd: "HY", vagenOrientation: "A", cumHrs: 120 })));
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await find();
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List1"), "C2");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List9"), "GO");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List15"), "1");   // H HIGH DEF
+    await userEvent.click(button("Update"));
+    expect(await screen.findByText("Your Car Has Been Updated")).toBeInTheDocument();
+    expect(mw.calls("/api/v1/vehicle-maintenance/cars/1101/changes")[0].body).toEqual({ carType: "C2", vehStat: "GO", vagenOrientation: "<", cameraCd: "H" });
+  });
+
+  it("Clear Screen returns every drop-down to the open state", async () => {
+    fakeMiddleware(routes(car({ carType: "B2", vehStat: "PM", homeYrd: "HY", currLoc: "HY02", cumHrs: 120 })));
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await find();
+    await userEvent.click(button("Clear Screen"));
+    await waitFor(() => expect(field("Text1")).toHaveValue(""));
+    expect(entries("Drop-down_List2")).toEqual(["CY", "DY", "HY", "RY"]);
+    expect(field<HTMLSelectElement>("Drop-down_List2").selectedOptions[0]?.textContent).toBe("");
+    for (const w of LISTS) { expect(entries(w), w).toEqual([]); expect(field<HTMLSelectElement>(w), w).toBeDisabled(); }
+    expect(button("Update")).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("a car that is not found leaves the open state", async () => {
+    fakeMiddleware({ ...base, "GET /api/v1/vehicle-maintenance/cars/1101": () => ({ status: 404, body: { detail: "The Car Number does NOT Exist in MRS_Veh" } }) });
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await userEvent.type(field("Text1"), "1101"); await userEvent.click(button("Find Car"));
+    expect(await screen.findByText("The Car Number does NOT Exist in MRS_Veh")).toBeInTheDocument();
+    for (const w of LISTS) expect(entries(w), w).toEqual([]);
+  });
+
+  it("a stored value that is not in a list shows blank and is not sent back", async () => {
+    const mw = fakeMiddleware(routes(car({ carType: "B2", vehStat: "ZZ", currLoc: "NOPE", cameraCd: "Q", homeYrd: "CY", cumHrs: 120 })));
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await find();
+    expect(field<HTMLSelectElement>("Drop-down_List9").selectedOptions[0]?.textContent).toBe("");
+    expect(field<HTMLSelectElement>("Drop-down_List13").selectedOptions[0]?.textContent).toBe("");
+    expect(field<HTMLSelectElement>("Drop-down_List15").selectedOptions[0]?.textContent).toBe("");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List2"), "DY");
+    await userEvent.click(button("Update"));
+    await screen.findByText("Your Car Has Been Updated");
+    expect(mw.calls("/api/v1/vehicle-maintenance/cars/1101/changes")[0].body).toEqual({ homeYrd: "DY" });
+  });
+
+  it("with the keyboard, Tab skips the empty drop-downs and Home Yard can be chosen", async () => {
+    fakeMiddleware(routes(car({})));
+    renderScreen("VHVM03I"); await onScreen("VHVM03I");
+    await waitFor(() => expect(entries("Drop-down_List2")).toHaveLength(4));
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) { await userEvent.tab(); const w = document.activeElement?.getAttribute("data-w") ?? ""; if (w.startsWith("Drop-down")) seen.add(w); }
+    expect([...seen]).toEqual(["Drop-down_List2"]);
+  });
+});
+
 describe("Incident status history (old VHVM06I), drawn as the old screen", () => {
   const entry = (timestamp: string, previousStatus: string, newStatus: string) => ({ incident: "29990010", timestamp, date: "2026-11-10", time: "10:15:00",
     previousStatus, newStatus, yard: "", subLocation: "", pseudoConsist: "", moveReason: "", homeYard: "CY", function: "VHVM06", action: "", userGroup: "BRIGHTCO",

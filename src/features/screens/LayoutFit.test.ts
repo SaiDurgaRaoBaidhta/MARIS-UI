@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DESKS, model, type Frame, type Layout, type Node } from "@/test/layoutModel";
+import { DESKS, ZOOMS, model, type Frame, type Layout, type Node } from "@/test/layoutModel";
 
 /* Where the widgets of the old screens land on the page, worked out by test/layoutModel.ts (the same arithmetic as ScreenFrame.tsx and
  * spread.ts) for desk widths 760..1920 (1124 = side menu open, ~1424 = collapsed) and the user's zoom. jsdom draws nothing, so this
@@ -64,7 +64,7 @@ describe("the three fixed screens at every desk width", () => {
 /* Every other screen drawn as a form with a button row. Known to break by the model (see the report): 13 screens whose widgets sit beside
  * or outside their cards (spread.ts measures the cards only, so what is outside them is pushed past the page edge) or that are wider than
  * the page by design. They are listed so that a fix of the shared code makes the "still breaks" test below fail and the entry go. */
-const KNOWN_BREAKS = ["VHCF16I", "VHCF35I", "VHIC02", "VHIE02I", "VHSR10I", "VHSR11I", "VHSV06I", "VHVM11I", "VHYT02I", "VHYT03I", "VHYT11I", "VHYT53I", "VHYT80I"];
+const KNOWN_BREAKS = ["VHCF16I", "VHIE02I", "VHSV06I", "VHYT02I", "VHYT11I", "VHYT53I", "VHYT80I"];
 const rowScreens = layouts.filter(l => frames["egl:" + l.code] && /\bform\b/.test(frames["egl:" + l.code].cls) && JSON.stringify(l.body).split('"btn ').length - 1 >= 2);
 const fits = (l: Layout) => DESKS.every(D => { const r = model(l, frames["egl:" + l.code], { deskW: D, userZoom: 1 }); return r.minLeft >= 8 && r.minRight >= 8; });
 
@@ -76,5 +76,34 @@ describe("every screen with a button row, at 100%", () => {
   });
   it("the known breaks still break (remove an entry when its screen is fixed)", () => {
     expect(KNOWN_BREAKS.filter(c => fits(lay(c)))).toEqual([]);
+  });
+});
+
+/* The button row against the cards (VHCI03I: six buttons under two cards; the user saw the last button cut off at the window's edge while the
+ * cards ended inside it). The model stretches the row with the cards (rowsOfButtons in spread.ts), so the row runs from the cards' left edge to
+ * their right edge with the same margin each side at every page width, and a zoomed-in screen starts at the page's left edge. */
+const PAGES = [760, 950, 1100, 1300, 1600, 1900];
+const edges = (code: string, D: number, u = 1) => {
+  const r = run(code, D, u), cards = r.boxes.filter(b => b.kind === "grp"), bs = r.boxes.filter(b => b.kind === "btn");
+  const cl = Math.min(...cards.map(b => b.left)), cr = Math.max(...cards.map(b => b.right));
+  return { r, cl, cr, bl: Math.min(...bs.map(b => b.left)), br: Math.max(...bs.map(b => b.right)) };
+};
+describe("VHCI03I: the button row spans the cards", () => {
+  it("at 100% the first button starts and the last ends inside the cards, with the same margin on both sides, at every page width", () => {
+    for (const D of PAGES) {
+      const e = edges("VHCI03I", D);
+      expect(e.bl, `desk ${D}`).toBeGreaterThanOrEqual(e.cl);
+      expect(e.br, `desk ${D}`).toBeLessThanOrEqual(e.cr);
+      expect(Math.abs((e.bl - e.cl) - (e.cr - e.br)), `desk ${D}`).toBeLessThanOrEqual(3);
+      expect(e.bl - e.cl, `desk ${D}`).toBeLessThanOrEqual(40);       // as close to the card edge as the captured screen has them (32px), not 80-100px in
+    }
+  });
+  it("zoomed 100%-200% (and out to 50%) no button is left of the cards, right of them, or off the left edge of the page (the window starts at the page's edge)", () => {
+    for (const D of PAGES) for (const u of ZOOMS.filter(z => z <= 2)) {
+      const e = edges("VHCI03I", D, u);
+      expect(e.bl, `desk ${D} zoom ${u}`).toBeGreaterThanOrEqual(e.cl - .5);
+      expect(e.br, `desk ${D} zoom ${u}`).toBeLessThanOrEqual(e.cr + .5);
+      if (u > 1) expect(e.r.winLeft, `desk ${D} zoom ${u}`).toBeGreaterThanOrEqual(0);   // the window never starts left of the page, where nothing can scroll to it
+    }
   });
 });

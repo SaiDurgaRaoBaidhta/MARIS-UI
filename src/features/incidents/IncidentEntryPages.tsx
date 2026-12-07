@@ -10,7 +10,7 @@ import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { errText as text } from "@/shared/lib/errors";
 import { pad2 as p2 } from "@/shared/lib/dates";
 import {
-  carOptions, changeTrain, createCar, createRevenue, createTrain, revenueDefaults, symptomNarrative, trainDefaults, trainIncident,
+  carOptions, changeTrain, menuIncidentType, createCar, createRevenue, createTrain, revenueDefaults, symptomNarrative, trainDefaults, trainIncident,
   type CarOptions, type TrainIncident,
 } from "./api";
 
@@ -175,7 +175,7 @@ function useType(): string {
   const top = app.stack[app.stack.length - 1];
   const key = top && top.kind === "screen" ? top.key : "";
   const q = new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : "");
-  return (params.typeInd || q.get("typeInd") || "EVT").toUpperCase();
+  return (params.typeInd || q.get("typeInd") || menuIncidentType(key, top && top.kind === "screen" ? top.label : "", ["EVT", "MSC", "SHN"]) || "EVT").toUpperCase();
 }
 
 /** VHINC03I – Vehicle Tracking (Incident Veh - Event / Shop / Miscellaneous) */
