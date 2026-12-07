@@ -2,6 +2,7 @@
  * quick access, the collapse arrow and the account card with Sign Off. Collapsed (body.wv-mini) it is a rail of icons. */
 import { useMemo, useState } from "react";
 import { menuItemOff } from "@/features/menu/api";
+import { allowedSections, useMainMenu } from "@/features/menu/mainMenu";
 import type { MenuData, Section } from "@/features/menu/types";
 import { useApp, type Page } from "@/shared/lib/app-state";
 import { Icon } from "@/shared/ui/Icon";
@@ -13,10 +14,9 @@ const COLLAPSE = '<rect x="3" y="3" width="18" height="18" rx="4.5"/><path d="M1
 export function Sidebar({ menus, onCollapse }: { menus: MenuData; onCollapse: () => void }) {
   const app = useApp();
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const sections = useMemo(() => {
-    const allowed = menus.access[app.session!.role] || [];
-    return menus.sections.filter(s => allowed.includes(s.cap) && (s.kind === "menu" || s.kind === "screen"));
-  }, [menus, app.session]);
+  // the applications the old main menu (MRS00I) lets this group open, as the middleware decides it
+  const { menu: mainMenu, error: menuError } = useMainMenu(app.session);
+  const sections = useMemo(() => allowedSections(menus, mainMenu), [menus, mainMenu]);
   const top = app.stack[app.stack.length - 1];
   const cur = app.stack.find(p => p.kind === "menu") as Extract<Page, { kind: "menu" }> | undefined;
   const s = app.session!;
@@ -32,6 +32,8 @@ export function Sidebar({ menus, onCollapse }: { menus: MenuData; onCollapse: ()
       <div className="sd-scroll">
         <a className={`sd-home${top.kind === "home" ? " on" : ""}`} title="Home" onClick={() => app.go({ kind: "home" })}><i className="sd-hic"><Icon name="home" size={15} /></i><span>Home</span></a>
         <div className="sd-label">Applications</div>
+        {menuError && <p className="sd-label" role="alert">The main menu could not be read from MARIS: {menuError}</p>}
+        {mainMenu?.message && <p className="sd-label" role="alert">{mainMenu.message}</p>}
         <div className="sd-list">
           {sections.map(sec => {
             const isCur = cur?.section === sec.cap && top.kind !== "home";
@@ -47,7 +49,7 @@ export function Sidebar({ menus, onCollapse }: { menus: MenuData; onCollapse: ()
                 {sec.kind === "menu" && (
                   <div className="sd-kids">
                     {sec.groups.map(g => {
-                      const list = g.list.filter(it => !it.dis && !menuItemOff(sec.cap, it.label, s));
+                      const list = g.list.filter(it => !it.dis && !menuItemOff(sec.cap, it.label, s, sec.to, mainMenu?.passDown));
                       if (!list.length) return null;
                       return [<div key={"g" + g.name} className="sd-gh">{g.name}</div>,
                         ...list.map(it => <a key={it.i} className={`sd-it${isCur && top.kind === "screen" && top.label === it.label ? " on" : ""}`} title={it.label} data-i={it.i}

@@ -28,4 +28,12 @@ describe("ScreenPage routing", () => {
     fireEvent.click(document.querySelector('.wv-zoom [data-z="zi"]')!);                  // the + button agrees with the pinch
     await waitFor(() => expect(pct()).toBe("100%"));
   });
+  it("never opens a screen on the old screen logic: a screen without a clean page uses its layout and the Java actions", async () => {
+    globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+    const mw = fakeMiddleware({});
+    render(<AppProvider><ScreenPage screenKey="egl:VHYTM4I" label="Main Line Techs" /></AppProvider>);
+    await waitFor(() => expect(mw.sent.some(c => c.path.startsWith("/screens/"))).toBe(true), { timeout: 5000 });   // its layout
+    await new Promise(r => setTimeout(r, 200));
+    expect(mw.sent.filter(c => /^\/api\/v1\/ui(\/|$)/.test(c.path))).toHaveLength(0);
+  });
 });

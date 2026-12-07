@@ -16,7 +16,7 @@ import { fillTokens } from "@/shared/lib/tokens";
 import { plainTitle } from "@/shared/lib/titles";
 import { PageHead } from "@/shared/ui/PageHead";
 import { fetchScreen } from "./api";
-import type { LiveWidget } from "./live";
+import type { LiveWidget } from "./widgets";
 import { KNOWN, layoutKey } from "./registry";
 import { ScreenFrame } from "./ScreenFrame";
 import { ScreenRenderer, type FieldValues } from "./ScreenRenderer";

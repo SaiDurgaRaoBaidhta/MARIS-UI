@@ -82,63 +82,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ActionResult" }
         "501": { description: "The button is not connected to the MARIS system yet (code NOT_MIGRATED)" }
-  /ui/screens:
-    get:
-      summary: The old screens the middleware's screen engine can run
-      responses:
-        "200": { description: Screen codes, content: { application/json: { schema: { type: array, items: { type: string } } } } }
-  /ui/open:
-    post:
-      summary: Open a screen live (a fresh start, as from the menu). Its own open logic runs, backend calls included.
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [screen], properties: { screen: { type: string } } } } } }
-      responses:
-        "200": { description: Open windows and prompt, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
-  /ui/windows/{window}/events:
-    post:
-      summary: What the user did on a window - field changes first, then one event (clicked, select, losingFocus)
-      parameters: [{ name: window, in: path, required: true, schema: { type: string } }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                changes: { type: array, items: { type: object, properties: { widget: { type: string }, attr: { type: string }, value: {} } } }
-                widget: { type: string }
-                event: { type: string }
-                value: {}
-      responses:
-        "200": { description: Open windows and prompt, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
-  /ui/dialogs/{dialog}:
-    post:
-      summary: Answer the open prompt
-      parameters: [{ name: dialog, in: path, required: true, schema: { type: integer } }]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { button: { type: string } } } } } }
-      responses:
-        "200": { description: Open windows and prompt, content: { application/json: { schema: { $ref: "#/components/schemas/LiveState" } } } }
 components:
   schemas:
-    LiveState:
-      type: object
-      description: The open windows of the live screens (bottom to top), each with every widget's state by EGL name; the open prompt; the backend calls made.
-      required: [windows]
-      properties:
-        windows:
-          type: array
-          items:
-            type: object
-            properties:
-              id: { type: string }
-              screen: { type: string }
-              title: { type: string }
-              widgets: { type: object, additionalProperties: { type: object } }
-        dialog:
-          type: object
-          properties: { id: { type: integer }, title: { type: string }, message: { type: string }, icon: { type: integer }, buttons: { type: array, items: { type: string } } }
-        calls:
-          type: array
-          items: { type: object, properties: { program: { type: string }, screen: { type: string }, ms: { type: integer }, errorCode: { type: string } } }
     Role:
       type: string
       enum: [VTD, TRANS, TOWER, SHOP, ADMIN]

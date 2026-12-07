@@ -3,7 +3,7 @@
  * screens by the same names the EGL programs use. Push buttons do what the EGL wiring says (open / close / call programs). */
 import { createElement, useMemo, type CSSProperties, type ReactNode } from "react";
 import type { SElement, SNode, ScreenDef } from "./types";
-import { cssColor, type LiveWidget } from "./live";
+import { cssColor, type LiveWidget } from "./widgets";
 import { boxWidth, fluidTable } from "./tableFit";
 
 /* The captured elements keep the reference's own class names (k-grp, k-lbl, k-inp, k-btn, k-tbl …): the reference CSS

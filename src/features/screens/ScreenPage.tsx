@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { MENUS, canUpdateYards, menuItemOff, passYard } from "@/features/menu/api";
+import { useMainMenu } from "@/features/menu/mainMenu";
 import { MenuTiles } from "@/features/menu/MenuTiles";
 import { useApp } from "@/shared/lib/app-state";
 import { fillTokens } from "@/shared/lib/tokens";
 import { splitTitle } from "@/shared/lib/titles";
 import { PageHead } from "@/shared/ui/PageHead";
 import { fetchScreen, runAction } from "./api";
-import { liveScreens } from "./live";
-import { LiveScreenPage } from "./LiveScreenPage";
 import { TrainSummaryPage } from "./TrainSummaryPage";
 import { CLEAN_PAGES } from "./cleanPages";
 import { KNOWN, layoutKey } from "./registry";
@@ -25,31 +24,18 @@ export function eglCode(key: string): string {
   const c = info?.code || (info ? splitTitle(info.title)[0] : "");
   return /^[A-Za-z]{2,}\d/.test(c) ? c.replace(/\s+/g, "").replace(/[-–]+$/, "") : "";
 }
-const eglKey = (code: string) => Object.keys(KNOWN).find(k => k.toUpperCase() === ("EGL:" + code).toUpperCase()) || "egl:" + code;
-
-/** a screen: live through the middleware's screen engine when it can run it, otherwise its captured layout */
+/** a screen: its clean page (Java API) when it has one, otherwise its layout with the Java screen actions (menus, maps,
+ *  small windows). Nothing runs the old screen logic any more. */
 export function ScreenPage({ screenKey, label }: { screenKey: string; label: string }) {
-  const code = eglCode(screenKey);
-  const clean = CLEAN_PAGES[code.toUpperCase()];
-  const [live, setLive] = useState<string | false | null>(!code ? false : null);
-  useEffect(() => {
-    if (!code) { setLive(false); return; }
-    setLive(null);
-    // menus stay tiles (the new UI's navigation); every other screen the engine knows, with an EGL layout, runs live
-    Promise.all([liveScreens(), fetchScreen(layoutKey(eglKey(code))).catch(() => null)])
-      .then(([s, d]) => {
-        const name = [...s].find(x => x === code.toUpperCase() || x === code.toUpperCase() + "I");
-        setLive(name && d && !d.menu ? name : false);
-      });
-  }, [code, screenKey]);
+  const clean = CLEAN_PAGES[eglCode(screenKey).toUpperCase()];
   if (clean) return <>{clean()}</>;
   if (screenKey === "web:train") return <TrainSummaryPage label={label} />;   // the old consistQuery page: opens empty, Find lists
-  if (live === null) return <><PageHead title={label} /><div id="wv-view" /></>;
-  return live ? <LiveScreenPage screen={live} label={label} /> : <StaticScreenPage screenKey={screenKey} label={label} />;
+  return <StaticScreenPage screenKey={screenKey} label={label} />;
 }
 
 function StaticScreenPage({ screenKey, label }: { screenKey: string; label: string }) {
   const app = useApp();
+  const mainMenu = useMainMenu(app.session).menu;
   const [def, setDef] = useState<ScreenDef | null>(null);
   const [err, setErr] = useState("");
   const [values, setValues] = useState<FieldValues>({});
@@ -120,7 +106,7 @@ function StaticScreenPage({ screenKey, label }: { screenKey: string; label: stri
   // an application's main menu: its functions exactly as the reference lists them (captured with the side bar)
   const section = def.menu ? MENUS.sections.find(x => x.kind === "menu" && x.to.toUpperCase() === (code || "").toUpperCase()) : undefined;
   if (section) {
-    const groups = section.groups.map(g => ({ name: g.name, list: g.list.filter(it => !it.dis && !menuItemOff(section.cap, it.label, app.session)).map(it => ({ label: it.label, i: it.i,
+    const groups = section.groups.map(g => ({ name: g.name, list: g.list.filter(it => !it.dis && !menuItemOff(section.cap, it.label, app.session, section.to, mainMenu?.passDown)).map(it => ({ label: it.label, i: it.i,
       open: it.key ? () => app.open({ kind: "screen", key: it.key!, label: it.label }) : undefined })) })).filter(g => g.list.length);
     return <><PageHead title={name || label} code={code} ver={def.ver.trim()} /><MenuTiles groups={groups} /></>;
   }
