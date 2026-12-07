@@ -1,5 +1,6 @@
 /* The narrative window (old VHNAR01I): /api/v1/vehicle-maintenance/narratives, programs VHXNR1A-8A. */
 import { get, post } from "@/shared/api/client";
+import { queryOfSet as query } from "@/shared/lib/query";
 
 export interface Narrative {
   incdNo: string; reprDocNo: number; currentRow: number; maxRows: number; userGrp: string; dateNarr: string; timeNarr: string;
@@ -9,8 +10,6 @@ export interface Narrative {
 /** what the old parent fills in VHNARIW-PASSVALUE, as camelCase query params (see contracts/VHNAR01I.md) */
 export const NARRATIVE_PARAMS = ["incdNo", "reprDocNo", "narrNo", "currentRow", "maxRows", "narr", "dateNarr", "timeNarr", "userGrp", "termLastUpd", "storeUserGrp"] as const;
 
-const query = (o: Record<string, string | number | undefined>) =>
-  new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
 
 export const opening = (p: URLSearchParams) =>
   get<Narrative>(`/vehicle-maintenance/narratives/opening?${query(Object.fromEntries(["incdNo", "reprDocNo", "currentRow", "maxRows", "userGrp", "dateNarr", "timeNarr", "narr"].map(k => [k, p.get(k) ?? undefined])))}`);

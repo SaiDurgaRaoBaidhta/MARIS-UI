@@ -250,7 +250,7 @@ body { background: rgb(255, 255, 255); }
 .egl-hot { cursor: pointer; }
 .sq3d.egl-hot:hover { background: rgb(220, 216, 209); }
 .sq3d.egl-hot:active { border-color: rgb(64, 64, 64) rgb(255, 255, 255) rgb(255, 255, 255) rgb(64, 64, 64); box-shadow: rgb(128, 128, 128) 1px 1px 0px inset; }
-.egl-off { opacity: 0.5; cursor: default; }
+.egl-off { opacity: 0.85; cursor: default; }
 .mi { align-items: center; gap: 6px; }
 .mi .sq { width: 18px; height: 16px; }
 .mi > span:last-child { margin-top: 0px; }
@@ -567,6 +567,7 @@ body { background: radial-gradient(900px 520px at 8% -6%, rgba(0, 153, 216, 0.16
 .k-tbl td { border-bottom-color: rgb(241, 245, 249); }
 .k-tbl tbody tr:nth-child(2n) td { background: rgb(247, 251, 253); }
 .k-tbl tbody tr:hover td { background: rgb(230, 245, 252); }
+.k-tbl tbody tr.sel td { background: rgb(0, 128, 192); color: rgb(255, 255, 255); }   /* the picked row (the reference's tr.sel), over the stripes and the hover */
 .statusbar, .win.egl .client .statusbar { border-color: rgb(226, 232, 240); background: linear-gradient(rgb(248, 250, 252), rgb(241, 245, 249)) !important; color: rgb(13, 58, 102) !important; }
 .ln, a.ln { color: rgb(0, 128, 192); }
 .ln:hover { color: rgb(13, 58, 102); }
@@ -1187,7 +1188,7 @@ body:has(#wv-view .db-hello) #desk { padding-bottom: 0px !important; }
 .hm-pbtns button:first-child svg { transform: rotate(180deg); }
 .hm-pbtns button:hover:not(:disabled) { border-color: rgb(0, 153, 216); color: rgb(0, 103, 158); }
 .hm-pbtns button.on { background: rgb(230, 245, 252); border-color: rgb(0, 153, 216); color: rgb(0, 103, 158); }
-.hm-pbtns button:disabled { opacity: 0.4; cursor: default; }
+.hm-pbtns button:disabled { opacity: 0.8; cursor: default; }
 .hm-pdots { padding: 0px 4px; color: rgb(148, 163, 184); }
 html[data-theme="dark"] #wv-view .hm-pager { border-top-color: rgb(31, 50, 71); }
 html[data-theme="dark"] .hm-pbtns button { background: rgb(18, 38, 59); border-color: rgb(42, 64, 90); color: rgb(201, 214, 228); }
@@ -1376,6 +1377,7 @@ html[data-theme="dark"] .k-tbl th { background: rgb(18, 38, 59) !important; colo
 html[data-theme="dark"] .k-tbl td { color: rgb(219, 230, 241); border-color: rgb(24, 41, 60) !important; }
 html[data-theme="dark"] .k-tbl tbody tr:nth-child(2n) td { background: rgb(15, 32, 50) !important; }
 html[data-theme="dark"] .k-tbl tbody tr:hover td { background: rgb(19, 50, 80) !important; }
+html[data-theme="dark"] .k-tbl tbody tr.sel td { background: rgb(0, 128, 192) !important; color: rgb(255, 255, 255) !important; }
 html[data-theme="dark"] .statusbar, html[data-theme="dark"] .win.egl .client .statusbar { background: rgb(16, 33, 58) !important; border-color: rgb(34, 54, 75) !important; color: rgb(201, 214, 228) !important; }
 html[data-theme="dark"] .sep, html[data-theme="dark"] .k-hr { border-color: rgb(34, 54, 75) !important; background: rgb(34, 54, 75) !important; }
 html[data-theme="dark"] .win.webwin, html[data-theme="dark"] .win.dark { border-color: rgb(31, 50, 71) !important; box-shadow: rgba(0, 0, 0, 0.8) 0px 30px 60px -36px !important; }
@@ -2061,3 +2063,30 @@ body:not(.wv-out) .taskbar::before { transition: width 0.2s; }
 @media (prefers-reduced-motion: reduce) {
 body #desk, body #wv-side, .taskbar, .mm-foot { transition: none !important; }
 }
+
+/* disabled buttons: one readable look for every kind (.btn, .k-btn, .wv-act, Hard Copy / Update / Delete, dialog buttons).
+   Same shape as an enabled button, but a pale face, a visible border + soft shadow and a medium blue-grey bold caption, full opacity; no hover change. */
+html:not([data-theme="dark"]) .btn.egl-off, html:not([data-theme="dark"]) .btn[aria-disabled="true"], html:not([data-theme="dark"]) .btn:disabled,
+html:not([data-theme="dark"]) .win.egl .client .k-btn.egl-off:not([style*="Courier"]), html:not([data-theme="dark"]) .win.egl .client .k-btn[aria-disabled="true"]:not([style*="Courier"]), html:not([data-theme="dark"]) .win.egl .client .k-btn:disabled:not([style*="Courier"]),
+html:not([data-theme="dark"]) .wv-act:disabled, html:not([data-theme="dark"]) .wv-act[aria-disabled="true"], html:not([data-theme="dark"]) .mm-btn:disabled, html:not([data-theme="dark"]) .mm-btn[aria-disabled="true"]
+{ opacity: 1 !important; background: rgb(248, 250, 252) !important; border-color: rgb(203, 213, 225) !important; color: rgb(100, 116, 139) !important; font-weight: 600 !important; box-shadow: none !important; cursor: default !important; transform: none !important; filter: none !important; text-shadow: none !important; }
+html[data-theme="dark"] body .btn.btn.egl-off, html[data-theme="dark"] body .btn.btn[aria-disabled="true"], html[data-theme="dark"] body .btn.btn:disabled,
+html[data-theme="dark"] .win.egl .client .k-btn.egl-off:not([style*="Courier"]), html[data-theme="dark"] .win.egl .client .k-btn[aria-disabled="true"]:not([style*="Courier"]), html[data-theme="dark"] .win.egl .client .k-btn:disabled:not([style*="Courier"]),
+html[data-theme="dark"] body .wv-act.wv-act:disabled, html[data-theme="dark"] body .wv-act.wv-act[aria-disabled="true"], html[data-theme="dark"] body .mm-btn.mm-btn:disabled, html[data-theme="dark"] body .mm-btn.mm-btn[aria-disabled="true"]
+{ opacity: 1 !important; background: rgb(20, 38, 58) !important; border-color: rgb(58, 84, 114) !important; color: rgb(148, 168, 192) !important; font-weight: 600 !important; box-shadow: none !important; cursor: default !important; transform: none !important; filter: none !important; text-shadow: none !important; }
+
+/* disabled, second pass: flat (no raised shadow, an enabled button has one) and no bolder than an enabled caption; items that are not buttons fade clearly;
+   a Courier map button (left out of the pale look above) and forced-colors mode (system colours: the pale face is dropped, so mark it with GrayText) */
+.sq3d.egl-off { opacity: 0.55; }
+.win.egl .client .k-btn.egl-off[style*="Courier"] { opacity: 0.55; }
+@media (forced-colors: active) {
+.btn.egl-off, .btn[aria-disabled="true"], .win.egl .client .k-btn.egl-off, .win.egl .client .k-btn[aria-disabled="true"], .wv-act[aria-disabled="true"], .mm-btn[aria-disabled="true"], .sq3d.egl-off { color: GrayText !important; border-color: GrayText !important; opacity: 1 !important; }
+}
+
+/* the picked printer row: selected text keeps a visible highlight on the blue face (the browser's own blue highlight would vanish on it) */
+.k-tbl tbody tr.sel td::selection { background: rgb(255, 255, 255); color: rgb(0, 128, 192); }
+
+/* a screen zoomed in wider than the page: it starts at the page's left edge and the page scrolls sideways (the reference's r22-z / r22-zoomed);
+   centred, half of the overflow was off the left edge, where nothing can scroll to it, and the right edge was cut off */
+.frame.r22-z { justify-content: flex-start; }
+#desk.r22-zoomed { overflow-x: auto !important; }

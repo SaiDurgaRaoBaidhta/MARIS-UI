@@ -7,8 +7,8 @@ import { useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { searchStock, type StockNumber } from "./api";
+import { errText as text } from "@/shared/lib/errors";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function StockSearchPage() {
   const app = useApp();

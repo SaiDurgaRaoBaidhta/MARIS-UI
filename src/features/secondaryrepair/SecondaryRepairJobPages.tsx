@@ -9,13 +9,13 @@ import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import * as api from "./jobsApi";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pad2 as pad, todayMdy as today, stampNow } from "@/shared/lib/dates";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const s = (v: unknown) => v == null ? "" : String(v);
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pad = (n: number) => String(n).padStart(2, "0");
 /** today as the old screens show a date (MM-DD-YYYY) */
-export const today = () => { const d = new Date(); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${d.getFullYear()}`; };
+export { today };
 /** a date typed as the old screens take it (MM-DD-YYYY, MM/DD/YYYY, MMDDYYYY, MM/DD/YY) as the API takes it (yyyy-MM-dd) */
 export function toIso(v: string): string {
   const t = v.trim();
@@ -73,9 +73,12 @@ export function CommentsPage() {
   const [kind, setKind] = useState(p.jobIndicator ?? "JOB");
   const [list, setList] = useState<api.Comments | null>(null), [current, setCurrent] = useState<api.Comment | null>(null);
   const [edit, setEdit] = useState(""), [add, setAdd] = useState("");
+  // Id / Date / Time / Narr No while no comment is shown: the signed-on user and now, taken once at open and again by Clear and by a List with no comments (VHSR02IS-CLEAR, -LIST)
+  const [stamp, setStamp] = useState(() => stampNow(app.session?.user));
+  const uid = (app.session?.user ?? "").slice(0, 8);   // read live: the session may arrive after the page opens
   const { busy, call } = useCall();
   useEffect(() => { api.commentKinds().then(k => { if (k.length) setKinds(k); }).catch(() => { /* keep the defaults */ }); }, []);
-  const show = (c: api.Comments) => { setList(c); setCurrent(c.comment); setEdit(c.comment?.text ?? ""); };
+  const show = (c: api.Comments) => { setList(c); setCurrent(c.comment); setEdit(c.comment?.text ?? ""); if (!c.comment) setStamp(stampNow(app.session?.user)); };
   const load = (j = jobNo, d = doc, k = kind) => call(() => api.listComments(j.trim(), Number(d) || 0, k)).then(c => { if (c) show(c); });
   useEffect(() => { if (p.jobNo) void load(p.jobNo, String(p.subJobDocNo ?? 1), p.jobIndicator ?? "JOB"); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const page = (n: number) => call(() => api.comment(jobNo.trim(), Number(doc), kind, n)).then(c => { if (c) { setCurrent(c); setEdit(c.text); } });
@@ -85,7 +88,8 @@ export function CommentsPage() {
     rbtSel: { selected: [Math.max(1, kinds.indexOf(kind) + 1)] },
     mleCurrentNarr: { value: edit, enabled: !!current }, mleNewNarr: { value: add, enabled: !!list },   // captured read-only; open once listed
     ...(current ? { txtusergroup: { value: current.userGroup }, txtdatenarrative: { value: current.date }, txttimenarrative: { value: current.time },
-      txtnarrno: { value: s(current.number) } } : {}),
+      txtnarrno: { value: s(current.number) } }
+      : { txtusergroup: { value: uid }, txtdatenarrative: { value: stamp.date }, txttimenarrative: { value: stamp.time }, txtnarrno: { value: "1" } }),
     pbtPrv: { enabled: !!current && n > 1 }, pbtNxt: { enabled: !!current && n < count },
     pbtUpdate: { enabled: !!current && !busy }, pbtAdd: { enabled: !!list && !busy },
   };
@@ -104,7 +108,7 @@ export function CommentsPage() {
         if (w === "pbtNxt") return void page(n + 1);
         if (w === "pbtUpdate" && current) return void call(() => api.updateComment(jobNo.trim(), Number(doc), kind, current.number, edit), r => r.message);
         if (w === "pbtAdd") return void call(() => api.addComment(jobNo.trim(), Number(doc), kind, add), r => r.message).then(r => { if (r) { setAdd(""); show(r.comments); } });
-        if (w === "pbtClear") { setList(null); setCurrent(null); setEdit(""); setAdd(""); if (!p.jobNo) { setJobNo(""); setDoc("1"); } return; }
+        if (w === "pbtClear") { setList(null); setCurrent(null); setEdit(""); setAdd(""); setStamp(stampNow(app.session?.user)); if (!p.jobNo) { setJobNo(""); setDoc("1"); } return; }
         if (w === "pbtReturn") return app.back();
       }} />
   );
@@ -124,11 +128,14 @@ export function JobSplitPage() {
   const [jobNo, setJobNo] = useState(p.jobNo ?? kept08.jobNo), [job, setJob] = useState<api.SplitJob | null>(back ? kept08.job : null);
   const [sel, setSel] = useState(back ? kept08.sel : 0);
   const [detail, setDetail] = useState<api.SplitSubJobDetail | null>(null), [narr, setNarr] = useState(0);
-  const [f, setF] = useState<SplitForm>({ workType: "", dateIn: today(), repairArea: "", stockNo: "", serialNo: "", quantity: "1", comment: "" });
+  const [f, setF] = useState<SplitForm>({ workType: "", dateIn: today(), repairArea: "", stockNo: "", serialNo: "", quantity: "0", comment: "" });   // VHSR08IS-INIT empties the work area: Batch Qty 0 until a job is loaded (VHSR08IS-CLR-FLDS then sets 1)
+  // User / Date / Time / Narr No of the new sub job's comment: filled when a job is loaded, after Create and by Clear from a job (VHSR08IS-CLR-FLDS, -CLR-AFTDB); blank until then
+  const [stamp, setStamp] = useState(() => stampNow(app.session?.user));
+  const uid = (app.session?.user ?? "").slice(0, 8);   // read live: the session may arrive after the page opens
   const { busy, call } = useCall();
   useEffect(() => { kept08.jobNo = jobNo; kept08.job = job; kept08.sel = sel; }, [jobNo, job, sel]);
   useEffect(() => { api.splitOptions().then(o => { setOpts(o); setF(x => ({ ...x, workType: x.workType || o.workType })); }).catch(e => app.toast(text(e), "err")); }, [app]);
-  const load = (j = jobNo) => call(() => api.splitJob(j.trim())).then(r => { if (r) { setJob(r); setF(x => ({ ...x, repairArea: x.repairArea || r.repairArea })); } return r; });
+  const load = (j = jobNo) => call(() => api.splitJob(j.trim())).then(r => { if (r) { setStamp(stampNow(app.session?.user)); setJob(r); setF(x => ({ ...x, repairArea: x.repairArea || r.repairArea, quantity: r.status === "CLO" || r.status === "DEF" ? x.quantity : "1" })); } return r; });
   const pickSub = (i: number, j = job) => {
     setSel(i); setDetail(null); setNarr(0);
     const sub = j?.subJobs[i - 1];
@@ -152,13 +159,15 @@ export function JobSplitPage() {
     cntPrevSubJobAction: { rows: (job?.subJobs ?? []).map(x => [s(x.doc), x.comment]), selected: [sel] },
     // a sub job picked: its comments, one at a time; none picked: the new sub job's comment
     mleJobNarrative: { value: detail ? c?.text ?? "" : f.comment, ...(detail ? { enabled: false } : {}) },
-    ...(c ? { txtJobNarrNo: { value: s(c.number) }, txtDateNarr: { value: c.date }, txtTimeNarr: { value: c.time }, txtUsergrp: { value: c.userGroup } } : {}),
+    ...(c ? { txtJobNarrNo: { value: s(c.number) }, txtDateNarr: { value: c.date }, txtTimeNarr: { value: c.time }, txtUsergrp: { value: c.userGroup } }
+      : detail ? { txtJobNarrNo: { value: "0" } }                                   // a sub job with no comments: number 0, the rest blank (VHSR08IS-RET-NARR)
+      : job ? { txtJobNarrNo: { value: "1" }, txtDateNarr: { value: stamp.date }, txtTimeNarr: { value: stamp.time }, txtUsergrp: { value: uid } } : { txtJobNarrNo: { value: "0" } }),
     pbtPrv: { enabled: !!detail && narr > 0 }, pbtNxt: { enabled: !!detail && narr < (detail?.comments.length ?? 0) - 1 },
     pbtCreate: { enabled: !!job && !busy }, pbtAddComments: { enabled: !!job && sel > 0 },
   };
   const field: Record<string, keyof SplitForm> = { txtDateIn: "dateIn", txtStockNo: "stockNo", txtSerNo: "serialNo", txtBatchQty: "quantity", mleJobNarrative: "comment" };
   const create = () => job && call(() => api.createSubJob(job.job, { ...f, dateIn: toIso(f.dateIn), quantity: Number(f.quantity) || 0 }), r => r.message).then(r => {
-    if (r) { setJob(r.job); setSel(0); setDetail(null); setF(x => ({ ...x, stockNo: "", serialNo: "", quantity: "1", comment: "" })); }
+    if (r) { setStamp(stampNow(app.session?.user)); setJob(r.job); setSel(0); setDetail(null); setF(x => ({ ...x, stockNo: "", serialNo: "", quantity: "1", comment: "" })); }
   });
   return (
     <BoundScreen code="VHSR08I" widgets={widgets} busy={busy}
@@ -174,7 +183,7 @@ export function JobSplitPage() {
         if (w === "pbtPrv") return setNarr(x => Math.max(0, x - 1));
         if (w === "pbtNxt") return setNarr(x => Math.min((detail?.comments.length ?? 1) - 1, x + 1));
         if (w === "pbtAddComments" && job && sel) return open(app, "VHSR02I", "Comments", { jobNo: job.job, subJobDocNo: job.subJobs[sel - 1].doc, jobIndicator: "JOB" });
-        if (w === "pbtClear") { setSel(0); setDetail(null); setF(x => ({ ...x, dateIn: today(), stockNo: "", serialNo: "", quantity: "1", comment: "" })); return; }
+        if (w === "pbtClear") { setStamp(stampNow(app.session?.user)); setSel(0); setDetail(null); setF(x => ({ ...x, dateIn: today(), stockNo: "", serialNo: "", quantity: p.jobNo ? "1" : "0", comment: "" })); return; }   // VHSR08IS-CLEAR: from VHSR01I CLR-FLDS (1), else the work area is emptied (0)
         if (w === "pbtReturn") { Object.assign(kept08, { jobNo: "", job: null, sel: 0 }); return app.back(); }
       }} />
   );
@@ -195,6 +204,9 @@ export function InDoorPage() {
   const [opts, setOpts] = useState<api.InDoorOptions | null>(null), [types, setTypes] = useState<api.Code[]>([]);
   const [f, setF] = useState<InDoorForm>(kept01.f ?? { ...EMPTY_IN, dateIn: today() });
   const [created, setCreated] = useState(kept01.created), [loc, setLoc] = useState("");
+  // User / Date / Time / Narr No of the job's comment: the signed-on user and now at open, after Clear and after Create (VHSR01IS-INIT, -CLEAR, -CLR-AFTDB)
+  const [stamp, setStamp] = useState(() => stampNow(app.session?.user));
+  const uid = (app.session?.user ?? "").slice(0, 8);   // read live: the session may arrive after the page opens
   const { busy, call } = useCall();
   useEffect(() => { kept01.f = f; kept01.created = created; }, [f, created]);
   useEffect(() => { api.inDoorOptions().then(o => { setOpts(o); setF(x => ({ ...x, workType: x.workType || o.workType })); }).catch(e => app.toast(text(e), "err")); }, [app]);
@@ -213,11 +225,12 @@ export function InDoorPage() {
     txtEquipId: { value: f.equipmentId, enabled: byId && !car }, txtEquipLoc: { value: loc },
     txtStockNo: { value: f.stockNo }, txtSerNo: { value: f.serialNo }, txtBatchQty: { value: f.quantity }, txtIncdNo: { value: f.incident },
     mleNarrative: { value: f.comment },
+    txtUsergrp: { value: uid }, txtDispdateincd: { value: stamp.date }, txtDisptimeincd: { value: stamp.time }, txtNarrno: { value: "1" },
     pbtCreate: { enabled: !created && !busy }, pbtJobSplit: { enabled: !!created },
   };
   const field: Record<string, keyof InDoorForm> = { txtDateIn: "dateIn", txtSentFrom: "sentFrom", txtVehPrtCtlNo: "printControlNo", txtCarNo: "car", txtEquipId: "equipmentId",
     txtStockNo: "stockNo", txtSerNo: "serialNo", txtBatchQty: "quantity", txtIncdNo: "incident", mleNarrative: "comment" };
-  const create = () => call(() => api.createJob({ ...f, dateIn: toIso(f.dateIn), quantity: Number(f.quantity) || 0 }), r => r.message).then(r => { if (r) setCreated(r.job); });
+  const create = () => call(() => api.createJob({ ...f, dateIn: toIso(f.dateIn), quantity: Number(f.quantity) || 0 }), r => r.message).then(r => { if (r) { setCreated(r.job); setStamp(stampNow(app.session?.user)); } });
   return (
     <BoundScreen code="VHSR01I" widgets={widgets} busy={busy}
       onChange={(w, v) => {
@@ -235,7 +248,7 @@ export function InDoorPage() {
       onPress={w => {
         if (w === "pbtCreate") return void create();
         if (w === "pbtJobSplit" && created) return open(app, "VHSR08I", "Job Split", { jobNo: created });
-        if (w === "pbtClear") { setF({ ...EMPTY_IN, dateIn: today(), workType: opts?.workType ?? "" }); setCreated(""); setLoc(""); return; }
+        if (w === "pbtClear") { setF({ ...EMPTY_IN, dateIn: today(), workType: opts?.workType ?? "" }); setStamp(stampNow(app.session?.user)); setCreated(""); setLoc(""); return; }
         if (w === "pbtReturn") { Object.assign(kept01, { f: null, created: "" }); return app.back(); }
       }} />
   );
@@ -314,7 +327,8 @@ const R_PART = ["txtPartCd", "txtPartCd1", "txtPartCd2", "txtPartCd3", "txtPartC
 const R_FAULT = ["txtFaultCd", "txtFaultCd1", "txtFaultCd2", "txtFaultCd3", "txtFaultCd4", "txtFaultCd5"];
 const R_QTY = ["txtQty", "txtQty1", "txtQty2", "txtQty3", "txtQty4", "txtQty5"];
 type RLine = { stockNo: string; serialNo: string; component: string; faultCode: string; quantity: string };
-const blankRepairs = (): RLine[] => Array.from({ length: 6 }, () => ({ stockNo: "", serialNo: "", component: "", faultCode: "", quantity: "" }));
+/** the six entry rows as the old screen fills them at open and after Clear (VHSR09IS-CLEAR: every Qty = 1) */
+const blankRepairs = (): RLine[] => Array.from({ length: 6 }, () => ({ stockNo: "", serialNo: "", component: "", faultCode: "", quantity: "1" }));
 const R_COLS: [string[], keyof RLine][] = [[R_STOCK, "stockNo"], [R_SER, "serialNo"], [R_PART, "component"], [R_FAULT, "faultCode"], [R_QTY, "quantity"]];
 const kept09: { jobNo: string; doc: string; listed: boolean } = { jobNo: "", doc: "", listed: false };
 
@@ -323,21 +337,31 @@ const kept09: { jobNo: string; doc: string; listed: boolean } = { jobNo: "", doc
 export function RepairDetailPage() {
   const app = useApp();
   const back = kept09.listed;
-  const [jobNo, setJobNo] = useState(back ? kept09.jobNo : ""), [doc, setDoc] = useState(back ? kept09.doc : "");
+  const [jobNo, setJobNo] = useState(back ? kept09.jobNo : ""), [doc, setDoc] = useState(back ? kept09.doc : "1");   // VHSR09IS-INIT: Doc No = 1
   const [d, setD] = useState<api.RepairDetail | null>(null), [lines, setLines] = useState(blankRepairs()), [kitNo, setKitNo] = useState("");
+  const [kitOk, setKitOk] = useState(true);   // VHSR09IS-KIT: a kit that is not defined / has no details turns Add Repair and No Repair off
   const { busy, call } = useCall();
   useEffect(() => { kept09.jobNo = jobNo; kept09.doc = doc; kept09.listed = !!d; }, [jobNo, doc, d]);
   const list = () => call(() => api.repairDetail(jobNo.trim(), Number(doc) || 0)).then(r => { if (r) setD(r); });
-  useEffect(() => { if (back) void list(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps   (VHSR09IS-AFT-SR03I)
-  // the old buttons stay on; the middleware answers with the old messages when no sub job is listed
-  const add = (noRepair: boolean) => call(() => api.addRepairs({ jobNo: d?.job ?? jobNo.trim(), doc: d?.doc ?? (Number(doc) || 0), kitNo: kitNo.trim(), noRepair,
-    lines: lines.filter(l => l.stockNo || l.serialNo || l.component || l.faultCode).map(l => ({ ...l, quantity: l.quantity.trim() ? Number(l.quantity) : null })) }),
-  r => r.message).then(r => { if (r) { setD(r.detail); setLines(blankRepairs()); setKitNo(""); } });
+  // VHSR09IS-AFT-SR03I
+  useEffect(() => { if (back) void list(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const checkKit = () => call(() => api.kit(kitNo.trim()), k => k.description).then(k => setKitOk(!!k));
+  // Add Repair, No Repair, Labor Detail and Kit are off until List finds the sub job (VHSR09IS-AFT-CHKST / VHSR09IS-RET-DATA)
+  const add = (noRepair: boolean) => {
+    // VHSR09IS-ADDREPR: a row with data needs Quantity > 0
+    const bad = lines.map((l, i) => ({ l, n: i + 1 })).filter(({ l }) => (l.stockNo || l.serialNo || l.component || l.faultCode) && !(Number(l.quantity.trim() || "1") > 0))[0];
+    if (bad) { app.toast(`Line: ${bad.n} - Quantity must be > 0.`, "err"); return Promise.resolve(); }
+    return call(() => api.addRepairs({ jobNo: d?.job ?? jobNo.trim(), doc: d?.doc ?? (Number(doc) || 0), kitNo: kitNo.trim(), noRepair,
+    lines: lines.filter(l => l.stockNo || l.serialNo || l.component || l.faultCode).map(l => ({ ...l, quantity: l.quantity.trim() ? Number(l.quantity) : 1 })) }),
+    r => r.message).then(r => { if (r) { setD(r.detail); setLines(blankRepairs()); setKitNo(""); setKitOk(true); } });
+  };
   const widgets: Record<string, BoundWidget> = {
-    txtJobNo: { value: jobNo }, txtDocNo: { value: doc }, txtKit: { value: kitNo },
     DETAILS: { rows: (d?.repairs ?? []).map(r => [r.stockNo, r.serialNo, r.component, r.faultCode, s(r.quantity)]), selected: [0] },
     ...Object.fromEntries(R_COLS.flatMap(([ws, k]) => ws.map((w, i) => [w, { value: lines[i][k] }]))),
-    pbtAddRepair: { enabled: !busy }, Push_Button2: { enabled: !busy },
+    pbtAddRepair: { enabled: !busy && !!d && kitOk }, Push_Button2: { enabled: !busy && !!d && kitOk }, pbtLaborDetail: { enabled: !busy && !!d },
+    pbtKit: { enabled: !!d }, txtKit: { value: kitNo, enabled: !!d },
+    // DISABLE-LIST once a sub job is listed: Job No, Doc No and List stay off until Clear
+    txtJobNo: { value: jobNo, enabled: !d }, txtDocNo: { value: doc, enabled: !d }, pbtList: { enabled: !busy && !d },
   };
   return (
     <BoundScreen code="VHSR09I" widgets={widgets} busy={busy}
@@ -345,21 +369,24 @@ export function RepairDetailPage() {
         const val = String(v).toUpperCase();
         if (w === "txtJobNo") setJobNo(val);
         if (w === "txtDocNo") setDoc(val);
-        if (w === "txtKit") setKitNo(val);
+        if (w === "txtKit") { setKitNo(val); setKitOk(true); }
         for (const [ws, k] of R_COLS) { const i = ws.indexOf(w); if (i >= 0) setLines(ls => ls.map((l, j) => j === i ? { ...l, [k]: val } : l)); }
       }}
       onCommit={w => {
-        if (w === "txtKit" && kitNo.trim()) void call(() => api.kit(kitNo.trim()), k => k.description);
+        if (w === "txtKit") { if (kitNo.trim()) void checkKit(); else setKitOk(true); }
+        // the Qty converter's empty-makes-default: an emptied Qty goes back to 1
+        const q = R_QTY.indexOf(w);
+        if (q >= 0 && !lines[q].quantity.trim()) setLines(ls => ls.map((l, j) => j === q ? { ...l, quantity: "1" } : l));
         const i = R_STOCK.indexOf(w);
         if (i >= 0 && lines[i].stockNo.trim()) void api.stockDescription(lines[i].stockNo.trim()).then(r => { if (r.description) app.toast(r.description); }).catch(e => app.toast(text(e), "err"));
       }}
       onPress={w => {
         if (w === "pbtList") return void list();
-        if (w === "pbtKit" && kitNo.trim()) return void call(() => api.kit(kitNo.trim()), k => k.description);
+        if (w === "pbtKit" && kitNo.trim()) return void checkKit();
         if (w === "pbtAddRepair") return void add(false);
         if (w === "Push_Button2") return void add(true);
         if (w === "pbtLaborDetail") return open(app, "VHSR03I", "Labor Detail", { jobNo: d?.job ?? jobNo.trim(), subJobDocNo: d?.doc ?? (Number(doc) || 0) });
-        if (w === "pbtClear") { setD(null); setLines(blankRepairs()); setKitNo(""); setJobNo(""); setDoc(""); return; }
+        if (w === "pbtClear") { setD(null); setLines(blankRepairs()); setKitNo(""); setKitOk(true); setJobNo(""); setDoc("1"); return; }
         if (w === "pbtReturn") { Object.assign(kept09, { jobNo: "", doc: "", listed: false }); return app.back(); }
       }} />
   );

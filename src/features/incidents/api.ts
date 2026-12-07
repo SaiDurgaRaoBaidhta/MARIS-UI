@@ -2,6 +2,15 @@
  * (VHINC06I) and event / shop / miscellaneous incidents of a car (VHINC03I). */
 import { get, post } from "@/shared/api/client";
 
+/** the incident type a menu entry stands for (the old menu passed it as TYPE-IND): the reference's incd:<kind> keys, or, for the
+ * Shop Scheduler menu's plain egl:VHINC03I / egl:VHINC08I entries, the entry's label. Only a type in `allowed` counts. */
+const KIND_TYPES: Record<string, string> = { event: "EVT", shop: "SHN", misc: "MSC", yard: "YRD", nogo: "SHP", revfix: "REV" };
+export function menuIncidentType(key: string, label: string, allowed: string[]): string {
+  const kind = /^incd:/i.test(key) ? key.slice(5).split("?")[0].toLowerCase() : /no.?go/i.test(label) ? "nogo" : (/(shop|misc|event|yard)/i.exec(label)?.[1] ?? "").toLowerCase();
+  const t = KIND_TYPES[kind] ?? "";
+  return allowed.includes(t) ? t : "";
+}
+
 export interface Defaults { date: string; time: string }
 export interface Result { message: string; incidentNo: string }
 export interface TrainCreate { consistNo: string; symptom: string; date: string; time: string; speed: string; direction: string; location: string; narrative: string }

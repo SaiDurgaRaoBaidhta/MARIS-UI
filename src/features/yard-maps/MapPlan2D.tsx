@@ -1,8 +1,9 @@
 /* The 2D map: the old viewer's drawing (its SVG track lines, tags, captions, legend, rails and car boxes, at their exact
  * places) with every box filled from MARIS. The old viewer's own styles (drawing.css) make it look the same. */
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { fitText } from "./fitText";
-import { carClass } from "./model";
+import { fitText, nudgeLabels } from "./fitText";
+import { joinLinesToCars } from "./joinLines";
+import { carClass, cellText } from "./model";
 import type { DrawEl, Drawing } from "./drawing";
 import type { MapCar, MapModel } from "./types";
 import "./drawing.css";
@@ -35,6 +36,8 @@ const Svg = memo(function Svg({ svg }: { svg: string }) {
   return <div ref={ref} />;
 });
 
+const CONDITION_LEGEND = '<div class="cc">Car Color:</div><div class="go">GO</div><div class="pm">GO &amp; High PM Hours</div><div class="us">USABLE</div><div class="ng">NOGO, TI, PM, etc.</div>';
+
 export interface Plan2DProps {
   drawing: Drawing;
   model: MapModel;
@@ -54,7 +57,7 @@ export interface Plan2DProps {
 export function MapPlan2D({ drawing, model, onCar, onTrack, onLink, selected, scale, style }: Plan2DProps) {
   const els = drawing.els;
   return (
-    <div className="fit" style={{ width: Math.round(bx(drawing).w * scale), height: Math.round(bx(drawing).h * scale), ...style }}>
+    <div className="fit" style={{ width: Math.floor(bx(drawing).w * scale), height: Math.floor(bx(drawing).h * scale), ...style }}>
       <div className="bxroot" style={{ width: bx(drawing).w, height: bx(drawing).h, overflow: "hidden", transform: `scale(${scale})` }}>
         <Canvas drawing={drawing} els={els} model={model} onCar={onCar} onTrack={onTrack} onLink={onLink} selected={selected} scale={scale} />
       </div>
@@ -72,18 +75,31 @@ function Canvas({ drawing, els, model, onCar, onTrack, onLink, selected, scale }
   useLayoutEffect(() => { if (win.current) win.current.style.cssText = drawing.mvwinStyle; }, [drawing.mvwinStyle]);
   const canvas = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (canvas.current) canvas.current.style.cssText = drawing.canvasStyle; }, [drawing.canvasStyle]);
-  // size the words for the scale the map is shown at, every time its cars change (the viewer's mapText)
-  useLayoutEffect(() => { if (canvas.current) fitText(canvas.current, scale); }, [model, scale, drawing]);
+  // size the words for the scale the map is shown at, every time its cars change (the viewer's mapText), then move captions
+  // off boxes, tags and track lines (the viewer's 2D nudge); again once the web fonts are in, as the viewer waits for them
+  useLayoutEffect(() => {
+    const cv = canvas.current; if (!cv) return;
+    fitText(cv, scale); nudgeLabels(cv);
+    let live = true;
+    document.fonts?.ready.then(() => requestAnimationFrame(() => { if (live && canvas.current) nudgeLabels(canvas.current); }));
+    return () => { live = false; };
+  }, [model, scale, drawing]);
+  // Concord Shop: its track lines are carried on to touch the car boxes they lead to
+  useLayoutEffect(() => { const cv = canvas.current; if (cv && cv.matches('[data-map="shop:CY"]')) joinLinesToCars(cv, "#5cb8e8"); }, [model, scale, drawing]);
+  // the reference's map id (planSource does the same for 3D): its map-specific CSS is keyed on it - a copy of a client's
+  // screen (map-exact) by its yard code
+  const exact = !!model.spec.exact || /\bmap-exact\b/.test(drawing.canvasClass);
   return (
     <div className="mvwin" ref={win}>
-      <div ref={canvas} className={drawing.canvasClass}>
+      <div ref={canvas} className={drawing.canvasClass + (exact && !/\bmap-exact\b/.test(drawing.canvasClass) ? " map-exact" : "")}
+           data-map={exact ? model.yard : (model.shop ? "shop" : "yard") + ":" + model.yard}>
         {els.map((e, i) => {
           if (e.svg) return <Svg key={i} svg={e.svg} />;
           if (e.cell) {
             const track = e.data?.track ?? "", idx = +(e.data?.idx ?? 0);
             const car = model.cells[track]?.[idx] ?? null;
-            const cls = "cell" + (car ? " " + carClass(car, model.yard) : " mv-empty") + (selected?.has(track + "|" + idx) ? " ym-sel" : "");
-            const text = car ? car.text : (e.data?.dash ? "-" : "");
+            const cls = "cell" + (car ? " " + carClass(car, model.scheme ?? !!model.byCondition) : " mv-empty") + (selected?.has(track + "|" + idx) ? " ym-sel" : "");
+            const text = car ? cellText(car, model.spec) : (e.data?.dash ? "-" : "");
             return <Cell key={i} cls={cls} css={e.style} text={text} data={e.data}
                          title={car ? `${car.car} · ${car.status}${car.consist ? " · consist " + car.consist : ""}` : undefined}
                          onClick={onCar ? () => onCar(car, car?.track ?? track, car?.position ?? idx + 1) : undefined} />;
@@ -92,7 +108,9 @@ function Canvas({ drawing, els, model, onCar, onTrack, onLink, selected, scale }
           const isLink = (e.cls ?? "").split(" ").includes("ln");
           const click = isLink && onLink ? () => onLink(/inventory/i.test(e.html ?? "") ? "inventory" : "move")
             : open && onTrack ? () => onTrack(open) : undefined;
-          return <Raw key={i} tag={e.tag} cls={e.cls} css={e.style} html={e.html} data={e.data} title={e.title} onClick={click}
+          // a yard's update map is coloured by condition: its legend says so (the drawing carries the home-yard legend)
+          const html = model.byCondition && (e.cls ?? "").split(" ").includes("legend-box") ? CONDITION_LEGEND : e.html;
+          return <Raw key={i} tag={e.tag} cls={e.cls} css={e.style} html={html} data={e.data} title={e.title} onClick={click}
                       label={open ? `Track ${open}` : undefined} />;
         })}
       </div>

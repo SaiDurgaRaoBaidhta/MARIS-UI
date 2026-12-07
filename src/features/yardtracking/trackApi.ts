@@ -2,6 +2,7 @@
  * old VHYT08I track (VHYT08A/B/C/D/F/H, VH01A02; Move Car writes with VHYT08G), VHYT02I print (WS70A01, VHYT02B; VHYT02A),
  * VHYT06I move reason (VHYT06A/B; VHYT06C/D/E write), VHYT14I fix order (VHYT14A; VHYT14B/C/D/E/F write). */
 import { get, post } from "@/shared/api/client";
+import { queryOfSet as qs } from "@/shared/lib/query";
 
 export interface Position { slot: number; position: number; carShown: string; car: string; pseudoTrain: string; status: string; previousStatus: string;
   homeYard: string; usable: boolean; alert: boolean }
@@ -11,8 +12,6 @@ export interface Track { yard: string; yardDescription: string; subLocation: str
 export type TrackAction = "change-reason" | "fix-order" | "move-car" | "move-yard";
 export interface ActionResult { message: string; opens?: string; with: Record<string, string | number>; track: Track }
 
-const qs = (p: Record<string, string | number | undefined>) =>
-  new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
 
 export const fetchTrack = (yard: string, subLocation: string, page = 1) => get<Track>(`/yard-tracking/track?${qs({ yard, subLocation, page })}`);
 export const trackAction = (yard: string, subLocation: string, page: number, slots: number[], action: TrackAction, toLocation?: string) =>

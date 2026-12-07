@@ -41,9 +41,9 @@ describe("consist maintenance (old VHMT01I, VHCM01I, VHCT01I, VHCC01I, VHSC01I, 
     await waitFor(() => expect(field("Text2")).toHaveValue("1430"));
     expect(field("Text14")).toHaveValue("N");
     await userEvent.type(field("Text1"), "201");
-    // as MARIS: no Yard Code answers "-YARD INVALID" in the message line, and nothing is sent
+    // as MARIS: no Yard Code answers "-YARD INVALID" (a message in the new UI, not a box on the screen), and nothing is sent
     await userEvent.click(button("Clear Train"));
-    expect(field("Text15")).toHaveValue("-YARD INVALID");
+    expect(await screen.findByText("-YARD INVALID")).toBeInTheDocument();
     expect(mw.calls("/api/v1/consist/clear-train").filter(c => c.method === "POST")).toHaveLength(0);
     await userEvent.type(field("Text13"), "CY");
     await userEvent.click(button("Clear Train"));
@@ -120,5 +120,58 @@ describe("consist maintenance (old VHMT01I, VHCM01I, VHCT01I, VHCC01I, VHSC01I, 
     await userEvent.click(button("Update"));
     expect(await screen.findByText("CAR 1101 CHANGED FROM CY TO RY")).toBeInTheDocument();
     expect(mw.calls("/api/v1/consist/car-location/1101/move")[0].body).toMatchObject({ location: "RY" });
+  });
+});
+
+describe("Clear Train (VHCT01I) has no empty message box", () => {
+  const layouts = import.meta.glob<{ body: { k?: { t: string; c?: string; s?: Record<string, string>; a?: Record<string, string> }[] }[] }>("../../../public/screens/egl_VHCT01I.json", { eager: true, import: "default" });
+  const client = Object.values(layouts)[0].body[0].k ?? [];
+  const px = (v?: string) => parseFloat(v ?? "0");
+  it("the screen's layout no longer holds the old message line (Text15), which sat under the buttons", () => {
+    expect(client.some(n => n.a?.["data-w"] === "Text15")).toBe(false);
+  });
+  it("the card ends just under the buttons and still holds every field and button (nothing sticks out)", () => {
+    const card = client.find(n => /r36-card/.test(n.c ?? ""))!;
+    const bottom = px(card.s?.top) + px(card.s?.height);
+    const inside = client.filter(n => n !== card && n.s?.position === "absolute" && px(n.s.top) >= 0 && /px$/.test(n.s.height ?? ""));   // fields and buttons (captions are height: auto)
+    expect(inside.length).toBeGreaterThan(10);
+    for (const n of inside) expect(px(n.s!.top) + px(n.s!.height)).toBeLessThanOrEqual(bottom);
+    expect(bottom - Math.max(...inside.map(n => px(n.s!.top) + px(n.s!.height)))).toBeLessThan(40);   // no empty band under the buttons
+  });
+});
+
+describe("Clear Train (VHCT01I): the old message line's messages and the window around it", () => {
+  const frames = Object.values(import.meta.glob<Record<string, { cv: string }>>("../../../public/data/frames.json", { eager: true, import: "default" }))[0];
+  const layout = Object.values(import.meta.glob<{ body: { s: Record<string, string>; k: { a?: Record<string, string> }[] }[] }>("../../../public/screens/egl_VHCT01I.json", { eager: true, import: "default" }))[0];
+  const toastOf = (text: string) => screen.findByText(text).then(e => e.closest(".toast"));
+
+  it("the window is as high as its screen (no empty band left where the message line was)", () => {
+    expect(frames["egl:VHCT01I"].cv).toContain(`height: ${layout.body[0].s.height}`);
+  });
+  it("Tab goes Consist, Time, Yard Code, Made In Error, then Clear Train, Clear, Return", async () => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/consist/clear-train": () => ({ body: result({ fields: { time: "1430" } }) }) });
+    renderScreen("VHCT01I"); await onScreen("VHCT01I");
+    field("Text1").focus();
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 6; i++) { await userEvent.tab(); seen.push(document.activeElement?.getAttribute("name") ?? document.activeElement?.textContent ?? null); }
+    expect(seen[0]).toBe("Text2"); expect(seen[1]).toBe("Text13"); expect(seen[2]).toBe("Text14");
+    expect(document.activeElement).toBe(button("Return"));
+    expect(seen.slice(3, 5).map(x => x?.trim())).toEqual(["Clear Train", "Clear Screen"]);
+  });
+  it("a refusal is an error pop-up, a done message a plain one, even a refusal the wording does not give away", async () => {
+    let n = 0;
+    fakeMiddleware({ ...csrf, "GET /api/v1/consist/clear-train": () => ({ body: result({ fields: { time: "1430" } }) }),
+      "POST /api/v1/consist/clear-train": () => ({ body: result({ message: n++ === 0 ? "CONSIST HAS INCIDENT" : "TRAIN 201 SUCCESSFULLY CLEARED TO CY. RUN TIME 1:10" }) }) });
+    renderScreen("VHCT01I"); await onScreen("VHCT01I");
+    await userEvent.type(field("Text1"), "201"); await userEvent.type(field("Text13"), "CY");
+    await userEvent.click(button("Clear Train"));
+    expect(await toastOf("CONSIST HAS INCIDENT")).toHaveClass("t-warn");
+    await userEvent.click(button("Clear Train"));
+    expect(await toastOf("TRAIN 201 SUCCESSFULLY CLEARED TO CY. RUN TIME 1:10")).toHaveClass("t-ok");
+  });
+  it("a message that comes with the opening screen is shown, not lost", async () => {
+    fakeMiddleware({ ...csrf, "GET /api/v1/consist/clear-train": () => ({ body: result({ fields: { time: "1430" }, message: "TIME OUT OF SERVICE NOT AVAILABLE" }) }) });
+    renderScreen("VHCT01I"); await onScreen("VHCT01I");
+    expect(await screen.findByText("TIME OUT OF SERVICE NOT AVAILABLE")).toBeInTheDocument();
   });
 });

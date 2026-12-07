@@ -2,6 +2,8 @@
  * look exactly the same. Every rule is scoped to .ym-scope. Generated (scratchpad maptest/buildcss.py); edit with care. */
 .ym-scope { --amber: #f5a623; --blue: #2b5c9e; --cr-blue: #2b5c9e; --cy: #2f3cc0; --dy: #e2401d; --hy: #2f9a3a; --ink: #1b2a41; --legend-ry: #c4916a; --line: #e3e9f1; --link: #0080c0; --navy: #1e3a5f; --ry: #b0673d; }
 html[data-theme="dark"] .ym-scope { --amber: #f5a623; --blue: #2b5c9e; --cr-blue: #2b5c9e; --cy: #2f3cc0; --dy: #e2401d; --hy: #2f9a3a; --ink: #1b2a41; --legend-ry: #c4916a; --line: #e3e9f1; --link: #4fb8ea; --navy: #1e3a5f; --ry: #b0673d; }
+/* the reference page's own body text (13px, normal line height, Barlow / Roboto): the map card, its 3D tracks panel and view cube inherit it */
+.ym-scope { font-family: Barlow, Roboto, Arial, sans-serif; font-size: 13px; line-height: normal; }
 .ym-scope .cell.wash { background: rgb(74, 134, 216); border-color: rgb(47, 99, 179); }
 .ym-scope .canvas { position: relative; }
 .ym-scope a.ln, .ym-scope .ln { color: var(--link); text-decoration: underline; cursor: pointer; font-size: 13px; line-height: 15px; }
@@ -30,7 +32,7 @@ html[data-theme="dark"] .ym-scope { --amber: #f5a623; --blue: #2b5c9e; --cr-blue
 .ym-scope .c-DY { color: var(--dy); }
 .ym-scope .c-RY { color: var(--ry); }
 .ym-scope .c-HY { color: var(--hy); }
-.ym-scope .c-XX { color: rgb(90, 74, 138); }
+.ym-scope .c-XX { color: rgb(17, 17, 17); }   /* another home yard: BLACK, as the old COLOR groups */
 .ym-scope .legend-box { position: absolute; font-weight: bold; white-space: nowrap; }
 .ym-scope .legend-box .cc { background: rgb(196, 196, 196); color: rgb(34, 34, 34); font-weight: normal; padding: 0px 6px; display: inline-block; width: 110px; }
 .ym-scope .legend-box .go { color: rgb(17, 17, 17); font-weight: normal; }
@@ -59,7 +61,8 @@ html[data-theme="dark"] .ym-scope .cell, html[data-theme="dark"] .ym-scope .tlab
 html[data-theme="dark"] .ym-scope .cell.c-GO { color: rgb(230, 237, 245) !important; }
 html[data-theme="dark"] .ym-scope .cell.c-USE, html[data-theme="dark"] .ym-scope .c-USE { color: rgb(123, 140, 255) !important; }
 html[data-theme="dark"] .ym-scope .cell.c-NOGO, html[data-theme="dark"] .ym-scope .c-NOGO { color: rgb(255, 107, 107) !important; }
-html[data-theme="dark"] .ym-scope .cell.c-XX { color: rgb(184, 166, 255) !important; }
+html[data-theme="dark"] .ym-scope .cell.c-XX { color: rgb(230, 237, 245) !important; }
+html[data-theme="dark"] .ym-scope .cell.c-HPM { color: rgb(222, 150, 100) !important; }
 html[data-theme="dark"] .ym-scope .mtxt, html[data-theme="dark"] .ym-scope .map-title { color: rgb(201, 214, 228) !important; }
 html[data-theme="dark"] .ym-scope .legend-box.legend-card { background: rgb(16, 33, 58) !important; border-color: rgb(34, 54, 75) !important; color: rgb(219, 230, 241) !important; }
 html[data-theme="dark"] .ym-scope .shop .mtxt:not(.gothic) { background: rgb(13, 26, 41) !important; }
@@ -103,7 +106,7 @@ html[data-theme="dark"] .ym-scope .map-svg .trk-in { stroke: rgb(13, 26, 41); }
 .ym-scope .mv .bxroot .cell.c-RY { color: rgb(176, 103, 61) !important; }
 .ym-scope .mv .bxroot .cell.c-NOGO:not(:empty):not(.mv-empty), .ym-scope .mv .bxroot .cell.m3-ng:not(:empty):not(.mv-empty) { background: rgb(253, 240, 239) !important; border-color: rgb(240, 185, 180) !important; }
 .ym-scope .mv .bxroot .cell.wash { background: rgb(74, 134, 216) !important; border: 1px solid rgb(47, 99, 179) !important; box-shadow: none !important; }
-.ym-scope .mvx-view .bxroot .cell.c-XX { color: rgb(90, 106, 128) !important; }
+.ym-scope .mvx-view .bxroot .cell.c-XX { color: rgb(17, 17, 17) !important; }
 .ym-scope .mv .bxroot .tag { font-size: 12px !important; }
 .ym-scope .mv .bxroot .shop .cell { font-size: 13px !important; font-weight: 600 !important; }
 .ym-scope .mv .bxroot .shop .cell:empty, .ym-scope .mv .bxroot .shop .cell.mv-empty { background: rgb(255, 255, 255) !important; border: 1px solid rgb(205, 215, 228) !important; box-shadow: rgba(16, 36, 64, 0.04) 0px 1px 1px !important; }
@@ -177,3 +180,34 @@ html[data-theme="dark"] .ym-scope .mvx-view .mv:not(.is3d) .map-svg.authored .tr
 .ym-scope .legend-box .us { color: rgb(58, 70, 200) !important; }
 .ym-scope .legend-box .ng { color: rgb(224, 40, 28) !important; }
 html[data-theme="dark"] .ym-scope .cell.c-GO, html[data-theme="dark"] .ym-scope .legend-box .go, html[data-theme="dark"] .ym-scope .legend-box .cc { color: rgb(230, 237, 245) !important; }
+
+/* Millbrae (VHYT80I / VHYT81I), as the old screens draw their car boxes. In the "reference" layer: reference.css's white car
+   box background (!important, layered) would win over any unlayered rule, however specific. */
+@layer reference {
+.ym-scope .mvx-view .bxroot .canvas .cell.c-MBU { color: rgb(165, 42, 42) !important; background: rgb(255, 255, 255) !important; font-family: "Courier New", Courier, monospace !important; font-weight: 700 !important; }
+/* Inquiry map VHYT80I (VHYT80IS-COLOR): each home yard keeps its old colour (Concord yellow, Daly City red, Richmond orange,
+   Hayward green, other black) as the text of a white box, like the other maps. Pure yellow / green cannot be read on white,
+   so they are a deeper shade of the same colour, bold. */
+.ym-scope .mvx-view .bxroot .canvas .cell.c-MB-CY { color: rgb(184, 140, 0) !important; background: rgb(255, 255, 255) !important; }   /* Concord: golden yellow */
+.ym-scope .mvx-view .bxroot .canvas .cell.c-MB-DY { color: rgb(214, 30, 30) !important; background: rgb(255, 255, 255) !important; }   /* Daly City: red */
+.ym-scope .mvx-view .bxroot .canvas .cell.c-MB-RY { color: rgb(214, 110, 0) !important; background: rgb(255, 255, 255) !important; }   /* Richmond: orange */
+.ym-scope .mvx-view .bxroot .canvas .cell.c-MB-HY { color: rgb(30, 140, 45) !important; background: rgb(255, 255, 255) !important; }   /* Hayward: green */
+.ym-scope .mvx-view .bxroot .canvas .cell.c-MB-XX { color: rgb(17, 17, 17) !important; background: rgb(255, 255, 255) !important; }    /* other: black */
+.ym-scope .mvx-view .bxroot .canvas[data-map="yard:MB"] .cell[class*="c-MB"] { font-weight: 800 !important; }
+}
+/* dark theme: brighter shades on the dark box */
+@layer reference {
+html[data-theme="dark"] .ym-scope .mvx-view .bxroot .canvas .cell.c-MB-CY { color: rgb(255, 214, 60) !important; }
+html[data-theme="dark"] .ym-scope .mvx-view .bxroot .canvas .cell.c-MB-DY { color: rgb(255, 120, 110) !important; }
+html[data-theme="dark"] .ym-scope .mvx-view .bxroot .canvas .cell.c-MB-RY { color: rgb(255, 170, 80) !important; }
+html[data-theme="dark"] .ym-scope .mvx-view .bxroot .canvas .cell.c-MB-HY { color: rgb(120, 220, 130) !important; }
+html[data-theme="dark"] .ym-scope .mvx-view .bxroot .canvas .cell.c-MB-XX { color: rgb(230, 237, 245) !important; }
+}
+
+/* SOUTH / NORTH: the reference's letter spacing (a broader rule of the new UI would win otherwise) */
+.ym-scope .canvas[data-map="yard:MB"] .mtxt[data-cap$="SOUTH"], .ym-scope .canvas[data-map="yard:MB"] .mtxt[data-cap^="NORTH"] { letter-spacing: .6px !important; }
+
+/* Concord Shop (2D): its track lines in the grey the other shop maps draw theirs in */
+@layer reference {
+  .mvx-view .mv:not(.is3d) .canvas.shop[data-map="shop:CY"] .map-svg [stroke="#5cb8e8"] { stroke: #7b8aa0 !important; }
+}

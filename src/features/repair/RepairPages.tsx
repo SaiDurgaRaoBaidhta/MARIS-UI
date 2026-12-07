@@ -9,11 +9,10 @@ import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import * as api from "./api";
 import type { ComponentInput, Components, IncidentRepairs, Options, RepairDetails, RepairInput, RepairScreen } from "./api";
+import { errText as text } from "@/shared/lib/errors";
+import { useRun } from "@/shared/hooks/useRun";
+import { todayMdy as today, nowHms as now } from "@/shared/lib/dates";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const pad = (n: number) => String(n).padStart(2, "0");
-const today = () => { const d = new Date(); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${d.getFullYear()}`; };
-const now = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 
 /** what the user types for a repair, as the old fields hold it (text) */
 type Form = Record<Exclude<keyof RepairInput, "laborHours">, string> & { laborHours: string };
@@ -59,20 +58,22 @@ export function RepairPage({ screen }: { screen: RepairScreen }) {
   const [form, setForm] = useState<Form>(back ? k.form : blank);
   const [ni, setNi] = useState(back ? k.ni : 0);                 // the narrative shown (DISP-INDEX - 1)
   const [locked, setLocked] = useState(back ? k.locked : false); // DISABLE-INCDLIST after a repair is added
-  const [busy, setBusy] = useState(false);
+  // VHRV04I's narrative box (mleRepairNarrative): open from the start, DISABLE-NARR when a repair is chosen, ENABLE-NARR on List (VHRV01IS-PREV-ACT);
+  // Clear does not turn it back on (VHRV04IS-CLEAR). Coming back from a child window a repair is chosen, so it is off.
+  const [narrOn, setNarrOn] = useState(!back);
+  const { busy, run } = useRun();
   useEffect(() => { Object.assign(kept[screen], { incd, inc, sel, d, form, ni, locked }); }, [screen, incd, inc, sel, d, form, ni, locked]);
   const user = app.session?.user ?? "";
   const event = screen === "VHRV03I", maint = screen === "VHRV04I";
   const B = BUTTONS[screen];
 
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   const clear = () => { setIncd(""); setInc(null); setSel(0); setD(null); setForm(blank); setNi(0); setLocked(false); };
   /** VHRV01IS-LIST / VHRV03IS-LIST / VHRV04IS-LIST (VHINC2D, VHRV01A) and VHRV01IS-PREV-ACT */
   const list = async (no = incd) => {
     setSel(0); setD(null); setNi(0);
     try {
       const r = await api.incident(screen, no);
-      setInc(r);
+      setInc(r); setNarrOn(true);
       // VHRV01I carries the last repair's location, date, time and employee into the next one (VHRV01IW-RETAIN)
       setForm({ ...blank, ...(screen === "VHRV01I" && r.defaults ? { location: r.defaults.location, date: r.defaults.date, time: r.defaults.time, employee: r.defaults.employee } : {}) });
     } catch (e) { setInc(null); setForm(blank); throw e; }
@@ -81,7 +82,7 @@ export function RepairPage({ screen }: { screen: RepairScreen }) {
   const choose = async (i: number, at = 0) => {
     const p = inc?.repairs[i - 1]; if (!p || !inc) return;
     const x = await api.repair(inc.incident, p.document);
-    setSel(i); setD(x); setNi(Math.min(at, Math.max(0, x.narratives.length - 1))); setForm(fromDetails(x));
+    setSel(i); setD(x); setNarrOn(false); setNi(Math.min(at, Math.max(0, x.narratives.length - 1))); setForm(fromDetails(x));
   };
 
   useEffect(() => {
@@ -111,7 +112,7 @@ export function RepairPage({ screen }: { screen: RepairScreen }) {
       // VHRV01I's captured layout has these read-only already: they are only named enabled / disabled where the layout lets them be typed in
       ...Object.fromEntries(Object.entries(fields).map(([name, f]) => [name, { value: form[f], ...(screen === "VHRV01I" ? {} : { enabled: fieldsOn }) }])),
       // the narrative shown (DISP-REPR-NARR): the chosen repair's, or the new repair's own (narrative 1, this user, now)
-      mleRepairNarrative: { value: n ? n.text : chosen ? "" : form.narrative, ...(screen === "VHRV01I" ? {} : { enabled: listed && !chosen && !deleted }) },
+      mleRepairNarrative: { value: n ? n.text : chosen ? "" : form.narrative, enabled: maint ? narrOn : listed && !chosen },
       txtReprNarrNo: { value: n ? String(n.number) : chosen ? "" : listed ? "1" : zero },
       txtUsergrp: { value: n ? n.userGroup : chosen ? "" : user },
       txtDateNarr: { value: n ? n.date : chosen ? "" : today() }, txtTimeNarr: { value: n ? n.time : chosen ? "" : now() },
@@ -123,7 +124,7 @@ export function RepairPage({ screen }: { screen: RepairScreen }) {
     if (B.cmpnt) w[B.cmpnt] = { enabled: chosen && !deleted };
     if (maint) { w.Push_Button1 = { enabled: chosen && !deleted }; w.Push_Button2 = { enabled: chosen && !deleted }; }
     return w;
-  }, [incd, locked, inc, d, sel, listed, fields, form, fieldsOn, n, chosen, deleted, user, ni, B, maint, screen, zero]);
+  }, [incd, locked, inc, d, sel, listed, fields, form, fieldsOn, n, chosen, deleted, user, ni, B, maint, screen, zero, narrOn]);
 
   /** the narrative window (VHNAR01I) with what the old screen passes it (VHNARIW-PASSVALUE) */
   const openNarrative = () => {
@@ -146,7 +147,7 @@ export function RepairPage({ screen }: { screen: RepairScreen }) {
     <BoundScreen code={screen} widgets={widgets} busy={busy}
       onChange={(w, v) => {
         if (w === "txtIncidentNo") return setIncd(String(v).toUpperCase());
-        if (w === "mleRepairNarrative") return setForm(f => ({ ...f, narrative: String(v) }));
+        if (w === "mleRepairNarrative") return setForm(f => ({ ...f, narrative: String(v).toUpperCase().slice(0, 1024) }));   // the old box: upper case, 1024 characters
         const f = fields[w]; if (f) setForm(x => ({ ...x, [f]: String(v) }));
       }}
       onSelect={(w, i) => { if (w === "cntPreviousRepairs" && i > 0) void run(() => choose(i)); }}
@@ -205,9 +206,8 @@ export function ComponentsPage() {
   const [list, setList] = useState<Components | null>(null);
   const [sel, setSel] = useState(0);
   const [c, setC] = useState<ComponentInput>(NO_COMPONENT);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
   const [deletePrompt, setDeletePrompt] = useState("");
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   /** VHRV02IS-RET-DATA, then EXECUTE-CLEAR */
   const after = (r: Components) => { setList(r); setSel(0); setC(NO_COMPONENT); if (r.message) app.toast(r.message, "ok"); };
   useEffect(() => {

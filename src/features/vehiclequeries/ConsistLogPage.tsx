@@ -7,6 +7,7 @@ import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { consistLog, consistLogOptions, printConsistLog, type ConsistLog, type LogPrinter } from "./consistLogApi";
 import { text } from "./bound";
 import { toIso, toMdy } from "./dates";
+import { useRun } from "@/shared/hooks/useRun";
 
 /** VHCL01I – Consist Log - Criteria */
 export function ConsistLogPage() {
@@ -14,10 +15,9 @@ export function ConsistLogPage() {
   const [f, setF] = useState({ from: "", to: "", date: "" });
   const [printers, setPrinters] = useState<LogPrinter[]>([]);
   const [sel, setSel] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
   const init = () => consistLogOptions().then(o => { setPrinters(o.printers); setF({ from: "", to: "", date: toMdy(o.revenueDate) }); }).catch(e => app.toast(text(e), "err"));
   useEffect(() => { void init(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const run = async (g: () => Promise<void>) => { setBusy(true); try { await g(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   const widgets = useMemo<Record<string, BoundWidget>>(() => ({
     txtFromdate: { value: f.from }, txtTodate: { value: f.to }, Text2: { value: f.date },
     Container_Details1: { rows: printers.map(p => [p.name, p.vtamName]), selected: [sel] },

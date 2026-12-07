@@ -1,5 +1,6 @@
 /* Preventive maintenance: the middleware's clean API (/api/v1/preventive-maintenance). */
 import { get, post } from "@/shared/api/client";
+import { nonEmptyParams as query } from "@/shared/lib/query";
 
 export const REPORTS = ["hours-by-yard", "mtbi", "by-pm-type", "hours-descending", "hours-to-next"] as const;
 export type ReportId = typeof REPORTS[number];
@@ -14,7 +15,6 @@ export interface Mtbi { shop: string; hours: number; incidents: number; cars: nu
 export interface PmReport { report: string; name: string; revenueDate: string; fromDate: string; count: number; cars: PmCar[]; mtbi?: Mtbi[] }
 export interface Criteria { homeYard: string; location: string; pmType: string; carFrom: string; carTo: string; hoursFrom: string; hoursTo: string }
 
-const query = (c: Criteria) => new URLSearchParams(Object.entries(c).filter(([, v]) => v !== ""));
 export const fetchOptions = () => get<Options>("/preventive-maintenance/options");
 export const fetchReport = (r: ReportId, c: Criteria) => get<PmReport>(`/preventive-maintenance/reports/${r}?${query(c)}`);
 export const printReport = (r: ReportId, c: Criteria, printer: string) => post<{ message: string }>(`/preventive-maintenance/reports/${r}/print`,

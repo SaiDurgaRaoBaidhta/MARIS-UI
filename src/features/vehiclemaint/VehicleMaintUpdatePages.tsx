@@ -4,13 +4,13 @@
 import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { toText as str } from "@/shared/lib/values";
 import {
   addTestHours, carHours, consistHistory, consistHistoryOptions, consistStatus, consistStatusOptions, updateConsistHistory, updateConsistStatus,
   type CarHours, type ConsistStatusOptions, type Row, type Rows,
 } from "./updatesApi";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 
 /** VHVM08I – Test Hours Update */
 export function CarHoursTestPage() {

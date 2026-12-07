@@ -7,13 +7,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { pad2 as p2 } from "@/shared/lib/dates";
 import {
-  carOptions, changeTrain, createCar, createRevenue, createTrain, revenueDefaults, symptomNarrative, trainDefaults, trainIncident,
+  carOptions, changeTrain, menuIncidentType, createCar, createRevenue, createTrain, revenueDefaults, symptomNarrative, trainDefaults, trainIncident,
   type CarOptions, type TrainIncident,
 } from "./api";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const p2 = (n: number) => String(n).padStart(2, "0");
 /** what the narrative box shows for a new narrative: number 1, today, now (the old ADD / CLEAR) */
 const today = () => { const d = new Date(); return { date: `${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()}`, time: `${p2(d.getHours())}:${p2(d.getMinutes())}` }; };
 
@@ -175,7 +175,7 @@ function useType(): string {
   const top = app.stack[app.stack.length - 1];
   const key = top && top.kind === "screen" ? top.key : "";
   const q = new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : "");
-  return (params.typeInd || q.get("typeInd") || "EVT").toUpperCase();
+  return (params.typeInd || q.get("typeInd") || menuIncidentType(key, top && top.kind === "screen" ? top.label : "", ["EVT", "MSC", "SHN"]) || "EVT").toUpperCase();
 }
 
 /** VHINC03I – Vehicle Tracking (Incident Veh - Event / Shop / Miscellaneous) */

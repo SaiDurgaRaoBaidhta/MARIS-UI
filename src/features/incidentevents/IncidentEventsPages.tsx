@@ -5,8 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { consistCars, consistOfCar, listIncidents, printIncidents, printers, revenueDate, type IncidentLog, type Printer } from "./api";
+import { errText as text } from "@/shared/lib/errors";
 
-export const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** the shared helpers, under the names this module's pages import */
+export { text };
 /** the old screens show MM-DD-YYYY; the API takes yyyy-MM-dd */
 export const mdy = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(5, 7)}-${iso.slice(8, 10)}-${iso.slice(0, 4)}` : iso;
 export const iso = (d: string) => {
@@ -103,15 +105,14 @@ export function ConsistLookupPage() {
   const app = useApp();
   const [car, setCar] = useState(""), [train, setTrain] = useState(""), [consist, setConsist] = useState("");
   const [cars, setCars] = useState<string[]>([]);
-  const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const run = async (f: () => Promise<void>) => { setBusy(true); setMsg(""); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   const findCars = async (c: string) => {
     const r = await consistCars(c);
-    setCars(r.cars); if (r.message) setMsg(r.message); else setConsist(r.consist);
+    setCars(r.cars); if (r.message) app.toast(r.message, "err"); else setConsist(r.consist);
   };
   const widgets: Record<string, BoundWidget> = {
-    Text1: { value: car }, Text2: { value: train }, Text7: { value: consist }, Text3: { value: msg },
+    Text1: { value: car }, Text2: { value: train }, Text7: { value: consist },
     ...Object.fromEntries(CAR_FIELDS.map((w, i) => [w, { value: cars[i] ?? "" }])),
   };
   return (
@@ -121,11 +122,11 @@ export function ConsistLookupPage() {
         // Find Train: the car's train, then its cars at once (VHIE06-CAR-NO -> CLICK-FIND-CARS)
         if (w === "Push_Button3") return void run(async () => {
           const r = await consistOfCar(car);
-          if (r.message) { setMsg(r.message); setTrain(""); return; }
+          if (r.message) { app.toast(r.message, "err"); setTrain(""); return; }
           setTrain(r.consist); setConsist(r.consist); await findCars(r.consist);
         });
         if (w === "Push_Button4") return void run(() => findCars(consist));
-        if (w === "Push_Button2") { setCar(""); setTrain(""); setConsist(""); setCars([]); setMsg(""); return; }
+        if (w === "Push_Button2") { setCar(""); setTrain(""); setConsist(""); setCars([]); return; }
         if (w === "Push_Button1") return app.back();
       }} />
   );

@@ -7,9 +7,9 @@ import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { REPORTS, fetchOptions, fetchReport, printReport, type Criteria, type Options, type PmCar, type PmReport, type ReportId } from "./api";
 import { toMdy } from "./dates";
+import { errText as text } from "@/shared/lib/errors";
+import { toText as str } from "@/shared/lib/values";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const str = (v: unknown) => v == null ? "" : String(v);
 
 /** the report windows, by the old radio option (1-5) */
 const WINDOWS: [code: string, label: string][] = [["VHHPR1I", "PM Hours by Home Yard"], ["VHHPM2I", "PM Hours with MTBI"], ["VHPMR1I", "PM Hours by PM Type"],

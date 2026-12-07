@@ -6,16 +6,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pick } from "@/shared/lib/lists";
+import { scalarText as str } from "@/shared/lib/values";
+import { bindFields } from "@/shared/lib/bind";
 import {
   deleteCar, deleteError, fetchCars, fetchErrors, fetchOptions, fetchPrintOptions, listMessages, printMessages, saveCar, saveError, saveMessage,
   type Car, type Criteria, type Listing, type Message, type MessageError, type Options, type PrintOptions,
 } from "./api";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const str = (v: unknown) => v == null ? "" : typeof v === "object" ? "" : String(v);
 /** a drop-down's entry (1-based) for a value; 0 = none */
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
 
 /** VHCCS04I's table: its columns' record attributes, in the old screen's order */
 const LIST_COLS = ["tsMsgRcvd", "msgTranCd", "processedByCntrl", "msgProcessedCd", "iCurrLoc", "iCurrYrd", "scanner", "iConTo", "iConNo", "iSize", "iCars",
@@ -68,7 +69,8 @@ export function MessagesPage() {
     VAGen_Container_Details1: { rows: rows.map(m => LIST_COLS.map(k => str(m[k]))), selected: [sel] },
     // Delete: MARIS's VHCCS4B has no clean API (the old screen sent no time stamp to it); it stays off
     Push_Button3: { enabled: false },
-    Push_Button1: { enabled: !!chosen }, Push_Button2: { enabled: !!chosen },
+    // only Update (and Delete) start off, until a message is picked; View Details and the rest stay on (View Details with no pick asks for one)
+    Push_Button1: { enabled: !!chosen },
   }), [c, listing, sel, yards, codes, locs, scans, procs, rows, chosen]);
 
   const field: Record<string, keyof Criteria> = { Text2: "fromDate", Text3: "fromTime", Text4: "toTime", Text6: "conNo" };
@@ -83,6 +85,7 @@ export function MessagesPage() {
         if (w === "Push_Button8") return void list();
         if (w === "Push_Button5") { setC({ ...EMPTY, fromDate: o?.fromDate ?? "", fromTime: o?.fromTime ?? "", toTime: o?.toTime ?? "" }); setListing(null); setSel(0); kept.listed = false; return; }
         if (w === "Push_Button1" && chosen) return open("egl:VHCCS05I", "Message Detail", { message: chosen, update: true });
+        if (w === "Push_Button2" && !chosen) return app.toast("PLEASE SELECT AN ROW", "err");
         if (w === "Push_Button2" && chosen) return open("egl:VHCCS05I", "Message Detail", { message: chosen, update: false });
         if (w === "Push_Button6") return open("egl:VHCCS06I", "Messages Received Cars", { win });
         if (w === "Push_Button7") return open("egl:VHCCS07I", "Msgs Rcv Errors", { win });
@@ -112,7 +115,7 @@ export function MessageDetailPage() {
     Text49: "timeLastUpd", Text36: "msgLength", "Multi-line_Edit1": "msgData" };
   const CARS = ["Text43", "Text50", "Text51", "Text52", "Text53", "Text54", "Text55", "Text56", "Text57", "Text58"];   // I-CARS: ten cars of five places
   const widgets: Record<string, BoundWidget> = {
-    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: str(m[k]) }])),
+    ...bindFields(F, k => ({ value: str(m[k]) })),
     ...Object.fromEntries(CARS.map((w, i) => [w, { value: cars.slice(5 * i, 5 * i + 4).trim() }])),
     "Drop-down_List1": { items: yards, selected: [at(yards, str(m.conCurrYrd))] },
     "Drop-down_List2": { items: scans, selected: [at(scans, str(m.scanner ?? m.scannerId))] },
@@ -153,7 +156,7 @@ export function MessageCarsPage() {
   const F: Record<string, keyof Car> = { Text2: "timestamp", Text3: "carNo", Text4: "dashNo", Text5: "carOrder", Text6: "orientationDirection", Text7: "conNo", Text8: "dateInService" };
   const widgets: Record<string, BoundWidget> = {
     VAGen_Container_Details1: { rows: cars.map(x => [x.timestamp, x.carNo, String(x.dashNo), x.orientation, String(x.carOrder), x.orientationDirection, x.conNo, x.dateInService]), selected: [sel] },
-    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: car ? str(car[k]) : "" }])),
+    ...bindFields(F, k => ({ value: car ? str(car[k]) : "" })),
     "Drop-down_List1": { items: orients, selected: [car ? at(orients, car.orientation) : 0] },
     Push_Button4: { enabled: !!car }, Push_Button5: { enabled: !!car },
   };
@@ -191,7 +194,7 @@ export function MessageErrorsPage() {
   const F: Record<string, keyof MessageError> = { Text1: "timestamp", Text2: "count", Text3: "function", Text4: "type", Text5: "fieldName", Text6: "description" };
   const widgets: Record<string, BoundWidget> = {
     VAGen_Container_Details1: { rows: errors.map(x => [x.timestamp, String(x.count), x.function, x.type, x.fieldName, x.description]), selected: [sel] },
-    ...Object.fromEntries(Object.entries(F).map(([w, k]) => [w, { value: err ? str(err[k]) : "" }])),
+    ...bindFields(F, k => ({ value: err ? str(err[k]) : "" })),
     Push_Button2: { enabled: !!err }, Push_Button3: { enabled: !!err },
   };
   return (
@@ -222,7 +225,7 @@ export function MessagesPrintPage() {
     "Drop-down_List4": ["scanner", scans], "Drop-down_List5": ["processed", procs] };
   const field: Record<string, keyof Criteria> = { Text1: "fromDate", Text2: "fromTime", Text3: "toTime", Text4: "conNo" };
   const widgets: Record<string, BoundWidget> = {
-    ...Object.fromEntries(Object.entries(field).map(([w, k]) => [w, { value: c[k] }])),
+    ...bindFields(field, k => ({ value: c[k] })),
     ...Object.fromEntries(Object.entries(lists).map(([w, [k, items]]) => [w, { items, selected: [at(items, c[k])] }])),
     VAGen_Container_Details1: { rows: (o?.printers ?? []).map(p => [p.name, p.vtam]), selected: [printer] },
     Radio_Button_Set1: { items: o?.sorts, selected: [sort] },

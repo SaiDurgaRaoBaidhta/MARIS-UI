@@ -8,6 +8,7 @@ import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { carInquiry, carInquiryIncident, carInquiryRepair, carInquiryRepairs, type CarInquiry, type Repair, type RepairDetails } from "./api";
 import { text } from "./bound";
 import { toMdy } from "./dates";
+import { useRun } from "@/shared/hooks/useRun";
 
 /** VHSV07I – the car to inquire on */
 export function CarInquiryPage() {
@@ -42,8 +43,7 @@ export function CarInquiryReportPage() {
   const [repairs, setRepairs] = useState<Repair[]>([]);
   const [ri, setRi] = useState(0);
   const [details, setDetails] = useState<RepairDetails | null>(null);
-  const [busy, setBusy] = useState(false);
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const { busy, run } = useRun();
   const showRepair = (no: string, list: Repair[], i: number) => run(async () => {
     setRi(i); setDetails(null);
     if (list[i]) setDetails(await carInquiryRepair(no, list[i].document));

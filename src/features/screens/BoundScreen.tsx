@@ -13,9 +13,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApp } from "@/shared/lib/app-state";
 import { fillTokens } from "@/shared/lib/tokens";
+import { plainTitle } from "@/shared/lib/titles";
 import { PageHead } from "@/shared/ui/PageHead";
 import { fetchScreen } from "./api";
-import type { LiveWidget } from "./live";
+import type { LiveWidget } from "./widgets";
 import { KNOWN, layoutKey } from "./registry";
 import { ScreenFrame } from "./ScreenFrame";
 import { ScreenRenderer, type FieldValues } from "./ScreenRenderer";
@@ -84,8 +85,10 @@ export function BoundScreen({ code, widgets, onChange, onSelect, onPress, onComm
   const [values, setValues] = useState<FieldValues>({});
   useEffect(() => { setValues({}); }, [code]);
 
-  if (err) return <><PageHead title={title || code} /><p className="wv-note" role="alert">{err}</p></>;
-  if (!def) return <><PageHead title={title || code} /><div id="wv-view" /></>;
+  // until the layout arrives the heading (and the path) says what the page was opened as, not the bare code, so the path does not change twice
+  const wait = title || (top.kind === "screen" ? plainTitle(top.label) : "") || plainTitle(KNOWN[Object.keys(KNOWN).find(k => k.toUpperCase() === ("EGL:" + code).toUpperCase()) || ""]?.title || "") || code;
+  if (err) return <><PageHead title={wait} code={code} /><p className="wv-note" role="alert">{err}</p></>;
+  if (!def) return <><PageHead title={wait} code={code} /><div id="wv-view" /></>;
   const [c, name] = splitTitle(def.title);
   return (
     <>

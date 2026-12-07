@@ -8,8 +8,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
-import { at, pick, text, useCheckNames, useLink } from "./bound";
+import { at, pick, useCheckNames, useLink } from "./bound";
 import { openOverrides, saveOverrides, saveSingle, trainTimes, type OverridesState } from "./overridesApi";
+import { useRun } from "@/shared/hooks/useRun";
 
 /** the time drop-downs: EGL name -> request name (VHYT34IW.<x>-FROM/TO-TIME) */
 const TIMES: Record<string, string> = { "Drop-down_List31": "amMakeFrom", "Drop-down_List41": "amMakeTo", "Drop-down_List3": "amBreakFrom",
@@ -40,14 +41,13 @@ export function OverridesPage() {
   const [scheduledFor, setScheduledFor] = useState("");
   const [single, setSingle] = useState<Single>(NO_SINGLE);
   const [round, setRound] = useState(0);                          // a new round draws the toggles unticked again
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useRun();
 
   const show = (x: OverridesState) => {
     setS(x); setDate(x.revenueDate); setTimes({}); setBoxes({}); setTrain(""); setArrivals([]); setArrival(""); setScheduledFor(""); setSingle(NO_SINGLE);
     setRound(r => r + 1);
     if (x.message.trim()) app.toast(x.message);
   };
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
   useEffect(() => { void run(async () => show(await openOverrides(yard))); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const trains = s?.trains ?? [];

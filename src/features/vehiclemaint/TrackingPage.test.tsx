@@ -40,6 +40,21 @@ describe("Vehicle parts status / mod tracking (old VHVM11I), drawn as the old sc
     expect(mw.calls(`${B}/update`)[0].body).toMatchObject({ event: EVENT, comment: "NEW", entryEventType: "AWP", entryEventSubType: "1" });
   });
 
+  it("Car Type and Home Yard are filled from the backend's options and what is picked is searched on; Update and Delete start off, the rest on", async () => {
+    const mw = fakeMiddleware({ ...base });
+    renderScreen("VHVM11I"); await onScreen("VHVM11I");
+    await waitFor(() => expect(field<HTMLSelectElement>("Drop-down_List3").options.length).toBe(2));
+    expect([...field<HTMLSelectElement>("Drop-down_List3").options].map(o => o.text)).toEqual(["ALL", "C2"]);   // not the captured A1..M1
+    expect([...field<HTMLSelectElement>("Drop-down_List4").options].map(o => o.text)).toEqual(["ALL", "HY"]);
+    for (const c of ["Update", "Delete"]) expect(button(c)).toHaveAttribute("aria-disabled", "true");
+    for (const c of ["List", "Add", "Return", "Print"]) expect(button(c), c).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List3"), "2");
+    await userEvent.selectOptions(field<HTMLSelectElement>("Drop-down_List4"), "2");
+    await userEvent.click(button("List"));
+    await waitFor(() => expect(mw.calls(`${B}/search`)).toHaveLength(1));
+    expect(mw.calls(`${B}/search`)[0].body).toMatchObject({ carType: "C2", homeYard: "HY" });
+  });
+
   it("answers the backend's question and sends again; Delete asks first", async () => {
     let n = 0;
     const mw = fakeMiddleware({ ...base,
@@ -62,4 +77,56 @@ describe("Vehicle parts status / mod tracking (old VHVM11I), drawn as the old sc
   });
 
   it("is the page of the old screen", () => { expect(CLEAN_PAGES.VHVM11I).toBeDefined(); });
+});
+
+describe("VHVM11I has no empty message box; its messages are pop-ups", () => {
+  type Node = { c?: string; s?: Record<string, string>; a?: Record<string, string> };
+  const layout = Object.values(import.meta.glob<{ ch: number; body: { s: Record<string, string>; k: Node[] }[] }>("../../../public/screens/egl_VHVM11I.json", { eager: true, import: "default" }))[0];
+  const frames = Object.values(import.meta.glob<Record<string, { cv: string }>>("../../../public/data/frames.json", { eager: true, import: "default" }))[0];
+  const client = layout.body[0], nodes = client.k, px = (v?: string) => parseFloat(v ?? "0");
+  const toastOf = (t: string) => screen.findByText(t).then(e => e.closest(".toast"));
+  const open = async (extra: Record<string, () => unknown> = {}) => { fakeMiddleware({ ...base, ...extra }); renderScreen("VHVM11I"); await onScreen("VHVM11I"); await waitFor(() => expect(field("Text12")).toHaveValue("01-01-2025")); };
+
+  it("the layout no longer holds the message line (Text13) and the window is as high as the content", () => {
+    expect(nodes.some(n => n.a?.["data-w"] === "Text13")).toBe(false);
+    const bottom = Math.max(...nodes.filter(n => n.s?.top && /px$/.test(n.s.height ?? "")).map(n => px(n.s!.top) + px(n.s!.height)));
+    expect(px(client.s.height) - bottom).toBeLessThan(30);
+    expect(px(client.s.height) - bottom).toBeGreaterThan(0);
+    expect(layout.ch).toBe(px(client.s.height) + 8);
+    expect(frames["egl:VHVM11I"].cv).toContain(`height: ${client.s.height}`);
+  });
+  it("Tab follows the drawn order: entry row, Comments, then the buttons left to right", () => {
+    const order = nodes.map(n => n.a?.["data-w"]).filter(Boolean) as string[];
+    const at = (w: string) => order.indexOf(w);
+    const seq = ["Text9", "Text10", "pbtAdd", "Push_Button3", "pbtUpdate", "Push_Button2", "pbtDelete", "pbtClear", "pbtExit"];
+    for (let i = 1; i < seq.length; i++) expect(at(seq[i])).toBeGreaterThan(at(seq[i - 1]));
+    expect(at("Drop-down_List6")).toBeGreaterThan(at("Text11")); expect(at("Drop-down_List6")).toBeLessThan(at("Text10"));
+  });
+  it("nothing found is a plain pop-up, too many rows likewise; the Clear button leaves no stale text", async () => {
+    await open({ [`POST ${B}/search`]: () => ({ body: { events: [], message: "No data found" } }) });
+    await userEvent.click(button("List"));
+    const t = await toastOf("No data found");
+    expect(t).toHaveClass("t-info");   // nothing found is information, not an error
+    await userEvent.click(button("Clear"));
+    expect(field("Text10")).toHaveValue("");
+  });
+  it("an update result and a message that comes with the question are both shown, as done pop-ups", async () => {
+    let n = 0;
+    await open({ [`POST ${B}/update`]: () => ({ body: n++ === 0 ? { message: "INCIDENT CREATED", question: "Is this battery?", incident: "I1" } : { message: "UPDATED", question: null, incident: null } }) });
+    await userEvent.click(button("List"));
+    await userEvent.click(await screen.findByText("123456789"));
+    await waitFor(() => expect(field("Text10")).toHaveValue("OLD"));
+    await userEvent.click(button("Update"));
+    expect(await toastOf("INCIDENT CREATED")).toHaveClass("t-ok");
+    await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    expect(await toastOf("UPDATED")).toHaveClass("t-ok");
+  });
+  it("an error from the backend is an error pop-up", async () => {
+    await open({ [`POST ${B}/update`]: () => ({ status: 422, body: { detail: "ESENTIAL FIELD MISSING" } }) });
+    await userEvent.click(button("List"));
+    await userEvent.click(await screen.findByText("123456789"));
+    await waitFor(() => expect(field("Text10")).toHaveValue("OLD"));
+    await userEvent.click(button("Update"));
+    expect(await toastOf("ESENTIAL FIELD MISSING")).toHaveClass("t-warn");
+  });
 });

@@ -133,7 +133,7 @@ export function PseudoConfigPage() {
       "Multi-line_Edit1": { visible: false },
     };
   }, [config, yard, consistNo, consists, row, picked, incCount, incStart, tracks, addTrack, addCars, addStart, addCount, insTrack, insCars, insCar, where, moveTrack,
-    sel, cars, selected, busy]);   // eslint-disable-line react-hooks/exhaustive-deps
+    sel, cars, selected, busy]);    
 
   return (
     <BoundScreen code="VHYT53I" widgets={widgets} busy={busy}

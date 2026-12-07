@@ -18,8 +18,8 @@ const rebuilt = (key: string) => !!CLEAN_PAGES[eglCode(key).toUpperCase()];
 export function resolve(p: Page): Page {
   if (p.kind === "map") return p;
   if (p.kind !== "screen") return p;
-  const m = /^(yardmap|shop):([A-Z]{2})/.exec(p.key);
-  if (m) return { kind: "map", yard: m[2], shop: m[1] === "shop", label: p.label };
+  const m = /^(yardmap|shop):([A-Z]{2})(:u)?/.exec(p.key);   // ":u": the update map (the Main Line Techs menu)
+  if (m) return { kind: "map", yard: m[2], shop: m[1] === "shop", label: p.label, ...(m[3] ? { mode: "update" as const } : {}) };
   const map = mapOf(p.key);
   if (map) return mapMode(eglCode(p.key)) === "update" ? { kind: "map", ...map, label: p.label, mode: "update" } : { kind: "map", ...map, label: p.label };
   if (rebuilt(p.key)) return p;

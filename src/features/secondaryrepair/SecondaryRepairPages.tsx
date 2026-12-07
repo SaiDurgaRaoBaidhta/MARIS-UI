@@ -5,13 +5,13 @@
 import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { pick } from "@/shared/lib/lists";
 import { jobHistory, openJob, reprint, reprintOptions, stockInquiry, stockOptions, subJob, type Code, type Job, type Printer, type StockInquiry, type SubJob,
   type SubJobDetails } from "./api";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const s = (v: unknown) => v == null ? "" : String(v);
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
-const pick = (items: string[], i: number) => i > 0 ? (items[i - 1] ?? "").trim() : "";
 
 /* ---- VHSR05I: inquiry stock ------------------------------------------------------------------------------------------- */
 type Crit = { stockNo: string; serialNo: string; status: string; longTermStorage: string };
@@ -42,7 +42,7 @@ export function StockInquiryPage() {
     txtstockno: { value: c.stockNo }, txtserno: { value: c.serialNo },
     Combo_Box1: { items: codes, selected: [at(codes, c.status)] },
     Cmblongtermstorage: { items: storage, selected: [at(storage, c.longTermStorage)] },
-    txtRecfound: { value: result ? s(result.count) : "" }, txtTotqty: { value: result ? s(result.totalQuantityIn) : "" },
+    txtRecfound: { value: result ? s(result.count) : "0" }, txtTotqty: { value: result ? s(result.totalQuantityIn) : "0" },   // integer fields: VHSR05IS-CLEAR empties the work area, so 0
     txtDescription: { value: result?.description ?? "" },
     Stock_Container: { rows: jobs.map(j => [j.job, s(j.doc), j.serialNo, s(j.quantityIn), j.from, j.workType, j.dateIn, j.carOrEquipment, j.area, j.status, j.dateOut]),
       selected: [sel] },
@@ -135,7 +135,7 @@ export function JobStatusPage() {
     txtJobNo: { value: jobNo }, txtCarno: { value: job?.car ?? "" }, txtDeptCd: { value: job?.dept ?? "" }, txtEquipType: { value: job?.equipmentType ?? "" },
     txtEquipLoc: { value: job?.equipmentLocation ?? "" }, txtEquipId: { value: job?.equipmentId ?? "" }, txtIncdNo: { value: job?.incident ?? "" },
     txtJobStat: { value: job?.status ?? "" }, txtPrtCtlNo: { value: job?.printControlNo ?? "" },
-    txtTotalSubJobs: { value: job ? s(job.count) : "" }, txtOpenSubDocs: { value: job ? s(job.openDocs) : "" },
+    txtTotalSubJobs: { value: job ? s(job.count) : "0" }, txtOpenSubDocs: { value: job ? s(job.openDocs) : "0" },   // integer fields: VHSR11IS-INIT empties the work area, so 0
     cntIncdreprdet: { rows: (job?.subJobs ?? []).map(subJobRow), selected: [job?.subJobs.length ? sj.index + 1 : 0] },
     cntIncdNarr: { rows: (sj.details?.narrative ?? []).map(n => [n]), selected: [0] },
     pbtPrv: { enabled: sj.index > 0 }, pbtNxt: { enabled: sj.index < sj.count - 1 },
@@ -155,6 +155,9 @@ export function JobStatusPage() {
   );
 }
 
+/** VHSR15IS-VALIDATE: the old message when Print is pressed with the Job No. empty */
+const NO_JOB = "Enter a valid Job No.";
+
 /** VHSR15I – opening lists the printers (VHSR15C); a printer chosen opens Print, which validates the job (VHSR15A) and prints (VHSR15B) */
 export function ReprintPage() {
   const app = useApp();
@@ -165,6 +168,7 @@ export function ReprintPage() {
   useEffect(() => { reprintOptions().then(o => setPrinters(o.printers)).catch(e => app.toast(text(e), "err")); }, [app]);
   const print = async () => {
     const p = printers[printer - 1]; if (!p) return;
+    if (!jobNo.trim()) return app.toast(NO_JOB, "err");   // VHSR15IS-VALIDATE: no call is made without a job no
     setBusy(true);
     try { app.toast((await reprint(jobNo.trim(), Number(doc) || 1, p.vtam)).message, "ok"); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); }
   };

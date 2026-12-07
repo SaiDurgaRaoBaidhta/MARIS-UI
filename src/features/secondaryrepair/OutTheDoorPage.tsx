@@ -6,9 +6,9 @@ import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp } from "@/shared/lib/app-state";
 import { findSubJob, goOut, outOptions, type Disposition, type OutOptions, type SubJob } from "./outTheDoorApi";
 import { toIso, toMdy } from "./SecondaryRepairJobPages";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 /** the old toggle buttons: tbtLongTermStorInd, tbtOutToVendor, tbtDeferSubJob, tbtSubJobAwaitingPart */
 const TOGGLES: Record<string, Disposition> = { tbtLongTermStorInd: "LONG_TERM_STORAGE", tbtOutToVendor: "OUT_TO_VENDOR", tbtDeferSubJob: "DEFERRED",
   tbtSubJobAwaitingPart: "AWAITING_PARTS" };

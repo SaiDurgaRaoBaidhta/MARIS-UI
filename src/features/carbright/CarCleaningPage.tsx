@@ -9,11 +9,11 @@ import { useEffect, useMemo, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { homeYards, listCleaning, printCleaning, printers, type Car, type Option, type Printer } from "./api";
+import { errText as text } from "@/shared/lib/errors";
+import { allFirst, at, pick } from "@/shared/lib/lists";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 const OPTIONS: Option[] = ["last", "overdue"];
-const VALID = ["CY", "DY", "HY", "RY", "ALL"];
+const VALID = allFirst(["CY", "DY", "HY", "RY"]);
 
 /* what the report shows, kept while the printer window is open over it */
 const kept: { yard: string; option: number; cars: Car[]; child: boolean } = { yard: "", option: 1, cars: [], child: false };
@@ -32,7 +32,7 @@ export function CarCleaningPage() {
   const [cars, setCars] = useState<Car[]>(start.cars);
   const [busy, setBusy] = useState(false);
   useEffect(() => { Object.assign(kept, { yard, option, cars }); }, [yard, option, cars]);
-  useEffect(() => { homeYards().then(y => { if (y.length) setYards(y); }).catch(e => app.toast(text(e), "err")); }, [app]);
+  useEffect(() => { homeYards().then(y => { if (y.length) setYards(allFirst(y)); }).catch(e => app.toast(text(e), "err")); }, [app]);
 
   const list = async () => {
     setBusy(true);
@@ -53,14 +53,14 @@ export function CarCleaningPage() {
   return (
     <BoundScreen code="VHCBR1I" widgets={widgets} busy={busy}
       onSelect={(w, i) => {
-        if (w === "Drop-down_List1") setYard(i > 0 ? (yards[i - 1] ?? "").trim() : "");
+        if (w === "Drop-down_List1") setYard(pick(yards, i));
         if (w === "Radio_Button_Set1") setOption(i);
       }}
       onPress={w => {
         if (w === "pbtList") return void list();
         if (w === "pbtClear") { setYard(""); setOption(1); setCars([]); return; }
         if (w === "pbtPrint") {
-          if (!VALID.includes(yard.trim())) return app.toast("Please enter a valid home yard.", "err");
+          if (at(yards, yard) === 0) return app.toast("Please enter a valid home yard.", "err");
           kept.child = true;
           return app.open({ kind: "screen", key: "egl:VHCBR2I", label: "Printer Selection", params: { homeYard: yard, option: OPTIONS[option - 1] ?? "last" } });
         }

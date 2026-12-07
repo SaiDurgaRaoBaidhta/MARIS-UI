@@ -9,11 +9,11 @@ import {
 } from "./miscApi";
 import { at, pick, text } from "./bound";
 import { toIso, toMdy } from "./dates";
+import { useRun } from "@/shared/hooks/useRun";
 
 function useBusy() {
   const app = useApp();
-  const [busy, setBusy] = useState(false);
-  const run = async (f: () => Promise<void>) => { setBusy(true); try { await f(); } catch (e) { app.toast(text(e), "err"); } finally { setBusy(false); } };
+  const { busy, run } = useRun();
   return { app, busy, run };
 }
 

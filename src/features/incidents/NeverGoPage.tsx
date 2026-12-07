@@ -5,16 +5,11 @@ import { useEffect, useState } from "react";
 import { BoundScreen, type BoundWidget } from "@/features/screens/BoundScreen";
 import { useApp, usePageParams } from "@/shared/lib/app-state";
 import { neverGo, neverGoOptions, type Maintenance, type NeverGoOptions } from "./trackingChangeApi";
+import { errText as text } from "@/shared/lib/errors";
+import { at } from "@/shared/lib/lists";
+import { useKeyQuery } from "@/shared/hooks/useKeyQuery";
 
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const at = (items: string[], v: string) => Math.max(0, items.findIndex(x => x.trim() === v.trim()) + 1);
 
-function useKeyQuery(): URLSearchParams {
-  const app = useApp();
-  const top = app.stack[app.stack.length - 1];
-  const key = top && top.kind === "screen" ? top.key : "";
-  return new URLSearchParams(key.includes("?") ? key.slice(key.indexOf("?") + 1) : "");
-}
 
 /** VHCI03I – Vehicle Tracking Change Incident Never GO */
 export function NeverGoPage() {
